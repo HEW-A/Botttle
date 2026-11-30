@@ -66,12 +66,12 @@
     <!-- ===== CTA ===== -->
     <CommonPageContainer :padded="false" class="my-14">
       <UCard :ui="{ body: 'flex flex-col items-center gap-4 px-8 py-14 text-center sm:px-8 sm:py-14' }">
-        <CommonSectionTitle size="lg">あなたのボットも、出品してみませんか？</CommonSectionTitle>
+        <CommonSectionTitle size="lg">あなたのボットを、作ってみませんか？</CommonSectionTitle>
         <p class="mx-auto max-w-[72ch] text-base text-slate-700">
           PDFをアップロードするだけで簡単にチャットボットを作成できます。<br>
           あなたの作成したチャットボットも誰かにとって価値があるかもしれません。
         </p>
-        <UButton size="lg">出品をはじめる</UButton>
+        <UButton size="lg" to="/chatbot/creation">ボットを作成する</UButton>
       </UCard>
     </CommonPageContainer>
   </div>

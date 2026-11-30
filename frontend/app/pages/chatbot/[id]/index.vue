@@ -63,7 +63,7 @@
 
       <!-- サムネイル・商品概要・レビュー -->
       <div class="flex min-w-0 flex-col gap-6">
-        <div>
+        <div class="flex flex-col gap-3">
           <div class="relative flex aspect-video items-center justify-center overflow-hidden bg-slate-900">
             <ProductThumbnail :src="product.thumbnail_url" :alt="product.bot_name" loading="eager">
               <div class="flex flex-col items-center gap-3 text-primary-400">
@@ -77,12 +77,13 @@
             </ProductThumbnail>
             <UBadge class="absolute top-3 left-3 font-bold">お試し可能</UBadge>
           </div>
-          <div class="mt-4">
-            <span v-if="product.category_name" class="mb-2" :class="categoryTagClass(product.category_id)">{{ product.category_name }}</span>
-            <h1 class="mb-2 text-2xl font-bold text-balance text-slate-900">{{ product.bot_name }}</h1>
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-500">
-              <div class="flex items-center gap-1 font-bold text-slate-900">
-                <svg class="fill-amber-500" width="14" height="14" viewBox="0 0 24 24" stroke="none" aria-hidden="true">
+          <!-- 商品の基本情報(カテゴリ・商品名・評価・出品者)と商品概要を1つの枠にまとめる -->
+          <UCard>
+            <span v-if="product.category_name" class="mb-3" :class="categoryTagClass(product.category_id)">{{ product.category_name }}</span>
+            <h1 class="mb-2 text-xl font-bold text-balance text-slate-900">{{ product.bot_name }}</h1>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-500">
+              <div class="flex items-center gap-1.5 font-bold text-slate-900">
+                <svg class="fill-amber-500" width="16" height="16" viewBox="0 0 24 24" stroke="none" aria-hidden="true">
                   <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z" />
                 </svg>
                 {{ displayRating }}
@@ -90,14 +91,14 @@
               </div>
               <span>出品者: <a href="#" class="text-primary hover:underline">{{ sellerName }}</a></span>
             </div>
-          </div>
-        </div>
 
-        <UCard as="section">
-          <CommonSectionTitle class="mb-3">商品概要</CommonSectionTitle>
-          <p v-if="product.description" class="text-sm leading-loose whitespace-pre-line text-slate-700">{{ product.description }}</p>
-          <p v-else class="text-sm text-slate-500">説明はまだありません。</p>
-        </UCard>
+            <section class="mt-6">
+              <CommonSectionTitle size="sm" class="mb-2">商品概要</CommonSectionTitle>
+              <p v-if="product.description" class="text-xs leading-loose whitespace-pre-line text-slate-700">{{ product.description }}</p>
+              <p v-else class="text-xs text-slate-500">説明はまだありません。</p>
+            </section>
+          </UCard>
+        </div>
 
         <ReviewsBotReviewSection
           :chatbot-id="productId"
@@ -106,7 +107,7 @@
         />
       </div>
 
-      <!-- 価格・出品者 -->
+      <!-- 価格・購入 -->
       <div class="flex min-w-0 flex-col gap-5">
         <UCard>
           <div class="mb-1.5 flex items-start justify-between gap-3">
@@ -137,16 +138,6 @@
           <p v-else-if="product.price === null" class="mt-2.5 text-center text-xs text-slate-500">
             価格が設定されていないため、購入できません
           </p>
-        </UCard>
-
-        <UCard as="section">
-          <div class="mb-4 flex items-center gap-3">
-            <div class="flex size-11 flex-none items-center justify-center rounded-full bg-primary-100 text-base font-bold text-primary-700" aria-hidden="true">
-              {{ sellerName.charAt(0).toUpperCase() }}
-            </div>
-            <div class="text-sm font-bold text-slate-900">{{ sellerName }}</div>
-          </div>
-          <UButton block variant="outline">出品者に質問する</UButton>
         </UCard>
       </div>
     </div>

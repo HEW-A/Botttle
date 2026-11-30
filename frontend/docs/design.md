@@ -61,7 +61,7 @@
 | カード・パネル | `UCard`（`variant="outline"` が既定。白地 + slate-200 の枠） |
 | ページの幅と余白 | `CommonPageContainer`（幅 `max-w-6xl`。3 列などで横幅を広く使う画面は `size="wide"`（`max-w-7xl`）、フォーム画面は `size="narrow"`。セクションごとに上下の余白を持たせるページは `:padded="false"`） |
 | ページ見出し | `CommonPageHeader`（`title` / `description` / `#actions`） |
-| セクション見出し | `CommonSectionTitle`（`size`: md＝カードの中 / lg＝ページに直接並べるセクション） |
+| セクション見出し | `CommonSectionTitle`（`size`: sm＝情報が詰まったカード内の小見出し / md＝カードの中 / lg＝ページに直接並べるセクション） |
 | チャットの吹き出し | `CommonChatBubble`（`sender="user" \| "bot"`、`avatar` に 1 文字。形は上の「吹き出しピル」） |
 | 入力中の表示 | `CommonTypingIndicator`（`avatar` は `CommonChatBubble` と同じ） |
 | チャットの表示欄 | `CommonChatLog`（吹き出しをこの中に並べる。中身が増えると自動で一番下までスクロールする。高さは親で決める） |

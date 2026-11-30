@@ -17,14 +17,11 @@
       class="mb-6 border border-primary-200 bg-primary-50 p-4"
       @submit.prevent="submitReview"
     >
-      <h3 class="mb-3 text-sm font-bold text-slate-900">
-        {{ hasExistingReview ? 'レビューを更新する' : 'このボットを評価する' }}
-      </h3>
-      <p class="mb-3 text-xs text-slate-600">
-        {{ hasExistingReview
-          ? '投稿済みの評価とコメントを書き換えられます。'
-          : 'レビューは1人につき1件まで投稿できます。' }}
-      </p>
+      <!-- 見出しと説明は、投稿済みのレビューを編集するときだけ出す -->
+      <template v-if="hasExistingReview">
+        <h3 class="mb-3 text-sm font-bold text-slate-900">レビューを更新する</h3>
+        <p class="mb-3 text-xs text-slate-600">投稿済みの評価とコメントを書き換えられます。</p>
+      </template>
 
       <div class="mb-3">
         <span class="mb-1.5 block text-xs font-bold text-slate-700">評価</span>
