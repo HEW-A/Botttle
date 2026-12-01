@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from postgrest.exceptions import APIError
@@ -13,6 +13,21 @@ RPC_RESULT = {
     "total": 1000,
     "balance": 500,
 }
+
+# routes.py の CHATBOT_COLUMNS などとは、意図して重複させている。
+# 列名や外部キー名のタイポを検知するため、期待値はテスト側に直接書く。
+EXPECTED_CHATBOT_COLUMNS = (
+    "chatbot!purchases_chatbot_id_fkey("
+    "chatbot_id, bot_name, price, description, thumbnail_url, category_id, "
+    "users!chatbot_creator_id_fkey(username), "
+    "category(category_name))"
+)
+EXPECTED_HISTORY_COLUMNS = (
+    "purchase_id, purchsed_at, payment_method, rating, comment, update_at, "
+    + EXPECTED_CHATBOT_COLUMNS
+)
+EXPECTED_BOTS_COLUMNS = "purchsed_at, " + EXPECTED_CHATBOT_COLUMNS
+EXPECTED_ORDER = [call("purchsed_at", desc=True), call("purchase_id", desc=True)]
 
 
 @pytest.fixture
@@ -46,6 +61,8 @@ def _rpc_error(message, details=None):
     [
         ("purchases", "post", "/api/purchases/cart"),
         ("purchases", "post", "/api/purchases"),
+        ("purchases", "get", "/api/purchases"),
+        ("purchases", "get", "/api/purchases/bots"),
         ("coins", "get", "/api/coins/balance"),
     ],
 )
@@ -56,6 +73,7 @@ def test_returns_401_when_not_logged_in(client, module, method, path):
         )
 
         db.rpc.assert_not_called()
+        db.table.assert_not_called()
 
     assert response.status_code == 401
     assert response.get_json()["error"] == "ログインが必要です"
@@ -218,3 +236,252 @@ def test_get_balance(client):
 
     assert response.status_code == 200
     assert response.get_json() == {"balance": 1500}
+
+
+# ============================================================
+# GET /api/purchases, GET /api/purchases/bots の共通部品
+# ============================================================
+
+
+def _chain(rows):
+    """select / eq / order / range を何回呼んでも同じモックを返すクエリ"""
+    query = MagicMock()
+    for name in ("select", "eq", "order", "range"):
+        getattr(query, name).return_value = query
+    query.execute.return_value = _db_result(rows)
+    return query
+
+
+def _chatbot(**overrides):
+    chatbot = {
+        "chatbot_id": CHATBOT_ID,
+        "bot_name": "テストボット",
+        "price": 1000,
+        "description": "説明文",
+        "thumbnail_url": None,
+        "category_id": 3,
+        "users": {"username": "taro"},
+        "category": {"category_name": "学習・教育型"},
+    }
+    chatbot.update(overrides)
+    return chatbot
+
+
+def _purchase_row(**overrides):
+    row = {
+        "purchase_id": "p-1",
+        "purchsed_at": "2026-11-20T06:00:00+00:00",
+        "payment_method": "coin",
+        "rating": None,
+        "comment": None,
+        "update_at": "2026-11-20T06:00:00+00:00",
+        "chatbot": _chatbot(),
+    }
+    row.update(overrides)
+    return row
+
+
+def _get(client, url, rows=(), user=USER):
+    """ログイン済みで supabase をモックにしてGETし、(レスポンス, クエリ, db) を返す"""
+    with _login("purchases", user), patch("purchases.routes.supabase") as db:
+        query = _chain(list(rows))
+        db.table.return_value = query
+        response = client.get(url)
+    return response, query, db
+
+
+PRODUCT_FIELDS = {
+    "chatbot_id": CHATBOT_ID,
+    "bot_name": "テストボット",
+    "price": 1000,
+    "description": "説明文",
+    "thumbnail_url": None,
+    "category_id": 3,
+    "username": "taro",
+    "category_name": "学習・教育型",
+}
+
+INVALID_PAGING = ["limit=0", "limit=101", "limit=abc", "offset=-1", "offset=abc"]
+
+
+# ============================================================
+# GET /api/purchases (購入履歴)
+# ============================================================
+
+
+def test_list_purchases_returns_history_items(client):
+    reviewed = _purchase_row(
+        purchase_id="p-2",
+        purchsed_at="2026-11-21T06:00:00+00:00",
+        rating=5,
+        comment="とても便利",
+        update_at="2026-11-22T01:00:00+00:00",
+    )
+    response, query, db = _get(client, "/api/purchases", [reviewed, _purchase_row()])
+
+    db.table.assert_called_once_with("purchases")
+    query.select.assert_called_once_with(EXPECTED_HISTORY_COLUMNS)
+    # 自分の購入だけを、履歴から非表示にしていないものに絞る。出品中かどうかでは絞らない
+    assert query.eq.call_args_list == [call("buyer_id", "buyer01"), call("is_deleted", False)]
+    assert query.order.call_args_list == EXPECTED_ORDER
+    query.range.assert_called_once_with(0, 19)
+
+    assert response.status_code == 200
+    assert response.get_json() == [
+        {
+            "purchase_id": "p-2",
+            "purchsed_at": "2026-11-21T06:00:00+00:00",
+            "payment_method": "coin",
+            "review": {
+                "rating": 5,
+                "comment": "とても便利",
+                "reviewed_at": "2026-11-22T01:00:00+00:00",
+            },
+            **PRODUCT_FIELDS,
+        },
+        {
+            "purchase_id": "p-1",
+            "purchsed_at": "2026-11-20T06:00:00+00:00",
+            "payment_method": "coin",
+            "review": None,
+            **PRODUCT_FIELDS,
+        },
+    ]
+
+
+def test_list_purchases_returns_empty_list_when_no_purchase(client):
+    response, _, _ = _get(client, "/api/purchases")
+
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def test_list_purchases_uses_logged_in_user_only(client):
+    other = {"user_id": "buyer02", "username": "other"}
+    _, query, _ = _get(client, "/api/purchases?buyer_id=buyer01", user=other)
+
+    # クエリパラメータの buyer_id は使わず、ログイン中のユーザーで絞る
+    assert query.eq.call_args_list[0] == call("buyer_id", "buyer02")
+
+
+def test_list_purchases_keeps_review_with_comment_none(client):
+    row = _purchase_row(rating=4, comment=None, update_at="2026-11-22T01:00:00+00:00")
+    response, _, _ = _get(client, "/api/purchases", [row])
+
+    assert response.get_json()[0]["review"] == {
+        "rating": 4,
+        "comment": None,
+        "reviewed_at": "2026-11-22T01:00:00+00:00",
+    }
+
+
+def test_list_purchases_returns_seller_name_as_is(client):
+    # 出品者が退会していても、DBに入っている名前をそのまま返す
+    row = _purchase_row(chatbot=_chatbot(users={"username": "退会したユーザー"}))
+    response, _, _ = _get(client, "/api/purchases", [row])
+
+    assert response.get_json()[0]["username"] == "退会したユーザー"
+
+
+def test_list_purchases_handles_missing_user_and_category(client):
+    row = _purchase_row(chatbot=_chatbot(users=None, category=None, category_id=None))
+    response, _, _ = _get(client, "/api/purchases", [row])
+
+    body = response.get_json()[0]
+    assert response.status_code == 200
+    assert body["username"] is None
+    assert body["category_id"] is None
+    assert body["category_name"] is None
+
+
+def test_list_purchases_passes_limit_and_offset_to_range(client):
+    response, query, _ = _get(client, "/api/purchases?limit=5&offset=10")
+
+    query.range.assert_called_once_with(10, 14)
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("query_string", INVALID_PAGING)
+def test_list_purchases_returns_400_for_invalid_paging(client, query_string):
+    response, _, db = _get(client, f"/api/purchases?{query_string}")
+
+    db.table.assert_not_called()
+    assert response.status_code == 400
+    assert "limit" in response.get_json()["error"]
+
+
+# ============================================================
+# GET /api/purchases/bots (購入済みチャットボット一覧)
+# ============================================================
+
+
+def test_list_purchased_bots_returns_products_with_purchase_date(client):
+    rows = [
+        _purchase_row(purchsed_at="2026-11-21T06:00:00+00:00", chatbot=_chatbot()),
+        _purchase_row(
+            purchsed_at="2026-11-20T06:00:00+00:00",
+            chatbot=_chatbot(
+                chatbot_id="00000000-0000-0000-0000-000000000001", bot_name="別のボット"
+            ),
+        ),
+    ]
+    response, query, db = _get(client, "/api/purchases/bots", rows)
+
+    db.table.assert_called_once_with("purchases")
+    query.select.assert_called_once_with(EXPECTED_BOTS_COLUMNS)
+    # is_deleted では絞らない(履歴から非表示にした購入のBotも、購入済みとして返す)
+    assert query.eq.call_args_list == [call("buyer_id", "buyer01")]
+    assert query.order.call_args_list == EXPECTED_ORDER
+    query.range.assert_called_once_with(0, 19)
+
+    assert response.status_code == 200
+    assert response.get_json() == [
+        {"purchsed_at": "2026-11-21T06:00:00+00:00", **PRODUCT_FIELDS},
+        {
+            "purchsed_at": "2026-11-20T06:00:00+00:00",
+            **PRODUCT_FIELDS,
+            "chatbot_id": "00000000-0000-0000-0000-000000000001",
+            "bot_name": "別のボット",
+        },
+    ]
+
+
+def test_list_purchased_bots_does_not_include_review_or_payment_method(client):
+    row = _purchase_row(rating=5, comment="良い")
+    response, _, _ = _get(client, "/api/purchases/bots", [row])
+
+    body = response.get_json()[0]
+    assert "review" not in body
+    assert "payment_method" not in body
+    assert "purchase_id" not in body
+
+
+def test_list_purchased_bots_uses_logged_in_user_only(client):
+    other = {"user_id": "buyer02", "username": "other"}
+    _, query, _ = _get(client, "/api/purchases/bots?buyer_id=buyer01", user=other)
+
+    assert query.eq.call_args_list == [call("buyer_id", "buyer02")]
+
+
+def test_list_purchased_bots_returns_seller_name_as_is(client):
+    row = _purchase_row(chatbot=_chatbot(users={"username": "退会したユーザー"}))
+    response, _, _ = _get(client, "/api/purchases/bots", [row])
+
+    assert response.get_json()[0]["username"] == "退会したユーザー"
+
+
+def test_list_purchased_bots_passes_limit_and_offset_to_range(client):
+    response, query, _ = _get(client, "/api/purchases/bots?limit=5&offset=10")
+
+    query.range.assert_called_once_with(10, 14)
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+@pytest.mark.parametrize("query_string", INVALID_PAGING)
+def test_list_purchased_bots_returns_400_for_invalid_paging(client, query_string):
+    response, _, db = _get(client, f"/api/purchases/bots?{query_string}")
+
+    db.table.assert_not_called()
+    assert response.status_code == 400
+    assert "limit" in response.get_json()["error"]
