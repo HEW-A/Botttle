@@ -11,10 +11,10 @@ from bot_creation.routes import bot_creation_bp
 from products.routes import products_bp
 from botarena.routes import botarena_bp
 from cart.routes import cart_bp
+from favorites.routes import favorites_bp
 from users.test import users_bp
 from common.test import common_bp
 
-from favorites.routes import favorites_bp
 
 # backend/.env ファイルを読み込み、以降の os.getenv() で値を使えるようにする
 load_dotenv()
