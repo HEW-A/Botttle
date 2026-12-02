@@ -47,6 +47,11 @@
           <span class="text-xs text-slate-500">{{ orderLabel }}</span>
         </UCard>
 
+        <!-- キーワードの語数が多すぎて、超えた分を捨てたときの案内 -->
+        <p v-if="conditions.termsTruncated" role="status" class="border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+          検索キーワードは{{ maxTerms }}語までです。{{ maxTerms + 1 }}語目以降は使わずに検索しました。
+        </p>
+
         <!-- 0件(条件を変えてもらう案内を出すため、カードグリッドの0件表示は使わない) -->
         <UCard v-if="isEmpty" :ui="{ body: 'flex flex-col items-center gap-4 px-4 py-12 text-center sm:px-4 sm:py-12' }">
           <p class="text-base font-bold text-slate-900">
@@ -117,6 +122,8 @@ const [
   })),
   useCategories(),
 ])
+
+const maxTerms = SEARCH_MAX_TERMS
 
 const visibleProducts = computed(() => products.value.slice(0, SEARCH_PAGE_SIZE))
 const hasNextPage = computed(() => products.value.length > SEARCH_PAGE_SIZE)
