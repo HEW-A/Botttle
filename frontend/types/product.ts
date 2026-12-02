@@ -15,6 +15,23 @@ export interface Product {
   category_name: string | null
 }
 
+/** ランキングの種類。GET /api/products/ranking の sort */
+export type RankingSort = 'popular' | 'purchases' | 'rating'
+
+/** GET /api/products/ranking の1件分(商品の項目 + 集計の項目) */
+export interface RankedProduct extends Product {
+  /** 購入された回数(全期間) */
+  purchase_count: number
+  /** レビューの件数(退会したユーザーのレビューは除く) */
+  review_count: number
+  /** ★の平均(小数1桁)。レビューが無ければ null */
+  rating_avg: number | null
+  /** ★4以上のレビューの件数 */
+  high_rating_count: number
+  /** 人気順のスコア(購入数と★4以上のレビュー数に係数を掛けて足したもの) */
+  popularity_score: number
+}
+
 /** GET /api/categories の1件分 */
 export interface Category {
   category_id: number
