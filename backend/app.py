@@ -12,12 +12,14 @@ from products.routes import products_bp
 from categories.routes import categories_bp
 from botarena.routes import botarena_bp
 from cart.routes import cart_bp
+from favorites.routes import favorites_bp
 from listings.routes import listings_bp
-from reviews.routes import reviews_bp
 from purchases.routes import purchases_bp
+from reviews.routes import reviews_bp
 from coins.routes import coins_bp
 from users.routes import users_bp
 from common.test import common_bp
+
 
 # backend/.env ファイルを読み込み、以降の os.getenv() で値を使えるようにする
 load_dotenv()
@@ -35,15 +37,17 @@ def create_app():
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(bot_creation_bp, url_prefix="/api/bots")
     app.register_blueprint(products_bp, url_prefix="/api/products")
+    # レビューは商品に対するものなので /api/products/<chatbot_id>/reviews などに置く
+    app.register_blueprint(reviews_bp, url_prefix="/api/products")
     app.register_blueprint(categories_bp, url_prefix="/api/categories")
     app.register_blueprint(botarena_bp, url_prefix="/api/botarena")
     app.register_blueprint(cart_bp, url_prefix="/api/cart")
     app.register_blueprint(listings_bp, url_prefix="/api/listings")
-    app.register_blueprint(reviews_bp, url_prefix="/api/reviews")
     app.register_blueprint(purchases_bp, url_prefix="/api/purchases")
     app.register_blueprint(coins_bp, url_prefix="/api/coins")
     app.register_blueprint(users_bp, url_prefix="/api/users")
     app.register_blueprint(common_bp, url_prefix="/api/common")
+    app.register_blueprint(favorites_bp, url_prefix="/api/favorites")
 
     # 未処理の例外がdebugモードのインタラクティブデバッガー(CORSヘッダーが付かない)に
     # 渡ってしまうのを防ぎ、常にCORSヘッダー付きのJSONエラーを返すようにする
