@@ -38,6 +38,8 @@ describe('toProductCard', () => {
       categoryId: 1,
       priceLabel: '48,000 BC',
       thumbnailUrl: 'https://example.com/thumb.png',
+      description: '説明文',
+      seller: 'sapo_lab',
     })
   })
 

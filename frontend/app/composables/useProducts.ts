@@ -11,14 +11,16 @@ function apiBase() {
 export interface ProductListParams {
   limit?: number
   offset?: number
-  categoryId?: number
+  categoryId?: number | null
+  /** 検索キーワード。空なら通常の一覧(新着順)、指定すると名前の一致を優先した順で返る */
+  q?: string
 }
 
-/** 出品中の商品一覧(新しい順)。GET /api/products */
+/** 出品中の商品一覧(新しい順。q を指定したときは検索結果)。GET /api/products */
 export function useProductList(params: MaybeRefOrGetter<ProductListParams> = {}) {
   const query = computed(() => {
-    const { limit, offset, categoryId } = toValue(params)
-    return { limit, offset, category_id: categoryId }
+    const { limit, offset, categoryId, q } = toValue(params)
+    return { limit, offset, category_id: categoryId ?? undefined, q: q || undefined }
   })
 
   return useFetch<Product[]>('/api/products', {
