@@ -25,12 +25,32 @@ MAX_TERMS = 10
 QUERY_TOO_LONG_ERROR = f"検索キーワードは{MAX_QUERY_LENGTH}文字以内で指定してください"
 TOO_MANY_TERMS_ERROR = f"検索キーワードは{MAX_TERMS}語以内で指定してください"
 
+# 並び順。未指定なら、キーワードありは relevance、なしは new。
+# それぞれの意味は supabase/migrations の list_products 関数のコメントを参照
+SORT_OPTIONS = (
+    "new",
+    "relevance",
+    "popular",
+    "purchases",
+    "rating",
+    "reviews",
+    "price_asc",
+    "price_desc",
+)
+SORT_ERROR = f"sort は {', '.join(SORT_OPTIONS)} のどれかを指定してください"
+
+# chatbot.price は integer
+PRICE_MAX = 2147483647
+PRICE_ERROR = f"min_price・max_price は0〜{PRICE_MAX}の整数で指定してください"
+PRICE_RANGE_ERROR = "min_price は max_price 以下で指定してください"
+
 # category.category_id は smallint で、1から採番される
 CATEGORY_ID_MIN = 1
 CATEGORY_ID_MAX = 32767
 CATEGORY_ID_ERROR = f"category_id は{CATEGORY_ID_MIN}〜{CATEGORY_ID_MAX}の整数で指定してください"
 # 半角数字だけを許可する(後ろの空白・符号・小数点・全角は400にする)
 CATEGORY_ID_PATTERN = re.compile(r"[0-9]+")
+PRICE_PATTERN = CATEGORY_ID_PATTERN
 
 
 # APIで返す商品の項目(一覧・検索・詳細で共通)。項目を増やすときはここに足す
@@ -46,9 +66,14 @@ PRODUCT_FIELDS = (
 )
 
 
-def _pick_product_fields(row):
+# 一覧・検索だけで返す集計の項目(詳細では返さない)
+STATS_FIELDS = ("purchase_count", "review_count", "rating_avg")
+LIST_FIELDS = PRODUCT_FIELDS + STATS_FIELDS
+
+
+def _pick_product_fields(row, fields=PRODUCT_FIELDS):
     """平らな1行から、APIで返す項目だけを取り出す"""
-    return {field: row.get(field) for field in PRODUCT_FIELDS}
+    return {field: row.get(field) for field in fields}
 
 
 def _to_product(row):
@@ -93,8 +118,24 @@ def _parse_category_id(value):
     return number
 
 
+def _parse_price(value):
+    """
+    指定なし(未指定・空)ならNone、正しい値ならint、不正な値なら False を返す。
+    半角数字だけを許可する(空白・符号・小数点・全角は不正)。
+    DBの integer の範囲外をそのまま渡すとDB側で500になるため、ここで止める。
+    """
+    if value is None or value == "":
+        return None
+    if not PRICE_PATTERN.fullmatch(value):
+        return False
+    number = int(value)
+    if number > PRICE_MAX:
+        return False
+    return number
+
+
 def _listed_products_query():
-    """出品中で、出品者が退会していない商品のクエリ(一覧・詳細で共通)"""
+    """出品中で、出品者が退会していない商品のクエリ(詳細で使う)"""
     return (
         supabase.table("chatbot")
         .select(PRODUCT_COLUMNS)
@@ -115,23 +156,44 @@ def list_products():
     if category_id is False:
         return jsonify({"error": CATEGORY_ID_ERROR}), 400
 
-    # 検索フォームの送信時に q 付きで呼ばれる。未指定・空白だけなら通常の一覧を返す
+    min_price = _parse_price(request.args.get("min_price"))
+    max_price = _parse_price(request.args.get("max_price"))
+    if min_price is False or max_price is False:
+        return jsonify({"error": PRICE_ERROR}), 400
+    if min_price is not None and max_price is not None and min_price > max_price:
+        return jsonify({"error": PRICE_RANGE_ERROR}), 400
+
+    # 検索フォームの送信時に q 付きで呼ばれる。未指定・空白だけならキーワードで絞り込まない
     keyword = request.args.get("q", "").strip()
-    if keyword:
-        return _search_products(keyword, category_id, limit, offset)
+    if len(keyword) > MAX_QUERY_LENGTH:
+        return jsonify({"error": QUERY_TOO_LONG_ERROR}), 400
 
-    query = _listed_products_query()
-    if category_id is not None:
-        # 存在しないIDの場合は、該当なしとして [] が返る
-        query = query.eq("category_id", category_id)
+    terms = _split_terms(keyword)
+    if len(terms) > MAX_TERMS:
+        return jsonify({"error": TOO_MANY_TERMS_ERROR}), 400
 
-    response = (
-        query.order("create_at", desc=True)
-        .order("chatbot_id", desc=True)
-        .range(offset, offset + limit - 1)
-        .execute()
-    )
-    return jsonify([_to_product(row) for row in response.data])
+    sort = request.args.get("sort") or ("relevance" if keyword else "new")
+    if sort not in SORT_OPTIONS:
+        return jsonify({"error": SORT_ERROR}), 400
+
+    # 絞り込みと並び順は supabase/migrations の list_products 関数で行う
+    # (購入数・レビュー数での並び替えに集計が必要なため、一覧も検索も関数にまとめている)
+    response = supabase.rpc(
+        "list_products",
+        {
+            "p_query": keyword,
+            "p_terms": terms,
+            "p_category_id": category_id,
+            "p_min_price": min_price,
+            "p_max_price": max_price,
+            "p_sort": sort,
+            "p_limit": limit,
+            "p_offset": offset,
+        },
+    ).execute()
+
+    # 関数は username / category_name を結合済みの列として返すので、そのまま取り出す
+    return jsonify([_pick_product_fields(row, LIST_FIELDS) for row in response.data])
 
 
 def _split_terms(query):
@@ -140,30 +202,6 @@ def _split_terms(query):
     for term in query.split():
         terms.setdefault(term.lower(), term)
     return list(terms.values())
-
-
-def _search_products(query, category_id, limit, offset):
-    if len(query) > MAX_QUERY_LENGTH:
-        return jsonify({"error": QUERY_TOO_LONG_ERROR}), 400
-
-    terms = _split_terms(query)
-    if len(terms) > MAX_TERMS:
-        return jsonify({"error": TOO_MANY_TERMS_ERROR}), 400
-
-    # 並び順(bot_name の一致を優先)は supabase/migrations の search_products 関数で決める
-    response = supabase.rpc(
-        "search_products",
-        {
-            "p_query": query,
-            "p_terms": terms,
-            "p_category_id": category_id,
-            "p_limit": limit,
-            "p_offset": offset,
-        },
-    ).execute()
-
-    # 関数は username / category_name を結合済みの列として返すので、そのまま一覧と同じ項目を取り出す
-    return jsonify([_pick_product_fields(row) for row in response.data])
 
 
 @products_bp.route("/<chatbot_id>")
