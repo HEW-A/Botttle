@@ -8,12 +8,12 @@
       </div>
     </div>
 
-    <div v-if="canUseReviewForm && myReviewLoading" class="mb-5 text-sm text-slate-500">
+    <div v-if="isLoggedIn && myReviewLoading" class="mb-5 text-sm text-slate-500">
       購入情報を確認しています…
     </div>
 
     <form
-      v-else-if="canUseReviewForm && canReview && (!hasExistingReview || isEditing)"
+      v-else-if="isLoggedIn && canReview && (!hasExistingReview || isEditing)"
       class="mb-6 border border-primary-200 bg-primary-50 p-4"
       @submit.prevent="submitReview"
     >
@@ -90,7 +90,7 @@
 
     <!-- 自分のレビューは GET /review の結果で出す(一覧のページに含まれていなくても表示できる) -->
     <div
-      v-else-if="canUseReviewForm && canReview && myReview"
+      v-else-if="isLoggedIn && canReview && myReview"
       class="mb-6 border border-primary-200 bg-primary-50 p-4"
     >
       <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -122,11 +122,11 @@
       <p v-if="saveMessage" class="mt-2 text-xs font-bold text-green-700">{{ saveMessage }}</p>
     </div>
 
-    <p v-else-if="canUseReviewForm && myReviewError" class="mb-5 text-xs text-red-600">{{ myReviewError }}</p>
-    <p v-else-if="canUseReviewForm && !canReview && !myReviewLoading" class="mb-5 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+    <p v-else-if="isLoggedIn && myReviewError" class="mb-5 text-xs text-red-600">{{ myReviewError }}</p>
+    <p v-else-if="isLoggedIn && !canReview && !myReviewLoading" class="mb-5 bg-slate-50 px-4 py-3 text-xs text-slate-500">
       このボットを購入したユーザーのみレビューを投稿できます。
     </p>
-    <p v-else-if="!canUseReviewForm" class="mb-5 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+    <p v-else-if="!isLoggedIn" class="mb-5 bg-slate-50 px-4 py-3 text-xs text-slate-500">
       購入済みの方は、ログインするとレビューを投稿できます。
     </p>
 
@@ -199,27 +199,16 @@ interface MyReviewResponse {
 
 // 一覧APIの上限。ページ送りは未実装のため、最大件数で取得する
 const REVIEW_LIMIT = 100
-const MOCK_USERNAME = 'モック購入者'
 
-const props = withDefaults(
-  defineProps<{
-    chatbotId: string
-    mockEnabled?: boolean
-  }>(),
-  {
-    mockEnabled: false,
-  },
-)
+const props = defineProps<{
+  chatbotId: string
+}>()
 const emit = defineEmits<{
   summary: [value: { averageRating: number | null; reviewCount: number }]
 }>()
 
 const config = useRuntimeConfig()
 const { isLoggedIn } = storeToRefs(useAuthStore())
-
-// 商品画面から明示されたローカル開発時だけ有効。本番ビルドでは常にfalseになる。
-const mockMode = computed(() => import.meta.dev && props.mockEnabled)
-const canUseReviewForm = computed(() => isLoggedIn.value || mockMode.value)
 
 const reviews = ref<Review[]>([])
 const averageRating = ref<number | null>(null)
@@ -275,12 +264,6 @@ function resetInputs() {
 async function loadReviews() {
   reviewsLoading.value = true
   loadError.value = ''
-  if (mockMode.value) {
-    updateMockSummary()
-    reviewsLoading.value = false
-    return
-  }
-
   try {
     const result = await $fetch<ReviewListResponse>(
       `/api/products/${props.chatbotId}/reviews`,
@@ -308,11 +291,6 @@ async function loadMyReview() {
   saveError.value = ''
   saveMessage.value = ''
   resetInputs()
-
-  if (mockMode.value) {
-    canReview.value = true
-    return
-  }
 
   if (!isLoggedIn.value) return
 
@@ -346,28 +324,6 @@ async function submitReview() {
   // 空白だけのコメントは本文なしとして送る(APIも同じ扱い)
   const comment = commentInput.value.trim() || null
   try {
-    if (mockMode.value) {
-      const now = new Date().toISOString()
-      const mockReview: Review = {
-        username: MOCK_USERNAME,
-        rating,
-        comment,
-        reviewed_at: now,
-      }
-      const existingIndex = reviews.value.findIndex(review => review.username === MOCK_USERNAME)
-      if (existingIndex === -1) {
-        reviews.value.unshift(mockReview)
-      } else {
-        reviews.value.splice(existingIndex, 1)
-        reviews.value.unshift(mockReview)
-      }
-      myReview.value = { rating, comment, reviewed_at: now }
-      isEditing.value = false
-      saveMessage.value = 'モックレビューを画面に反映しました。'
-      updateMockSummary()
-      return
-    }
-
     myReview.value = await $fetch<MyReview>(`/api/products/${props.chatbotId}/review`, {
       baseURL: config.public.apiBase,
       method: 'PUT',
@@ -397,15 +353,6 @@ function cancelEditing() {
   saveError.value = ''
   saveMessage.value = ''
   isEditing.value = false
-}
-
-function updateMockSummary() {
-  reviewCount.value = reviews.value.length
-  averageRating.value = reviewCount.value
-    ? reviews.value.reduce((total, review) => total + review.rating, 0) /
-      reviewCount.value
-    : null
-  emitSummary()
 }
 
 function formatDate(value: string | null) {
