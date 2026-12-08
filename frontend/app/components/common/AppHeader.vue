@@ -29,12 +29,18 @@
 
       <div class="hidden items-center gap-2 md:flex" :class="{ 'ml-auto': hideSearch }">
         <template v-if="isLoggedIn">
-          <UButton to="/cart" color="neutral" variant="ghost" square aria-label="カート" class="size-10 justify-center px-0 hover:text-primary">
+          <UButton to="/cart" color="neutral" variant="ghost" square :aria-label="cartLabel" class="relative size-10 justify-center px-0 hover:text-primary">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="9" cy="20" r="1"></circle>
               <circle cx="18" cy="20" r="1"></circle>
               <path d="M2 3h3l2.7 12.4a1 1 0 0 0 1 .8h9.6a1 1 0 0 0 1-.8L21 7H6"></path>
             </svg>
+            <!-- 件数は aria-label で読み上げるため、バッジは読み上げ対象から外す -->
+            <span
+              v-if="cartCount > 0"
+              class="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center bg-primary px-1 text-xs leading-none font-bold text-white"
+              aria-hidden="true"
+            >{{ cartBadge }}</span>
           </UButton>
           <UButton :to="myFavoritePath" color="neutral" variant="ghost" square aria-label="お気に入り" class="size-10 justify-center px-0 hover:text-primary">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -101,7 +107,9 @@
       <div class="my-2 h-px bg-slate-200"></div>
 
       <template v-if="isLoggedIn">
-        <NuxtLink to="/cart" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">カート</NuxtLink>
+        <NuxtLink to="/cart" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">
+          カート<span v-if="cartCount > 0">（{{ cartCount }}）</span>
+        </NuxtLink>
         <NuxtLink :to="myFavoritePath" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">お気に入り</NuxtLink>
         <button type="button" class="px-1 py-2 text-left text-sm text-slate-700" @click="openAccountModal">
           マイページ
@@ -164,6 +172,11 @@ const isLoggedIn = computed(() => isLoggedInState.value && !props.forceGuest)
 const myProfilePath = computed(() => (authUser.value ? `/users/${authUser.value.user_id}` : '/login'))
 const myCreatedPath = computed(() => (authUser.value ? `${myProfilePath.value}/created` : '/login'))
 const myFavoritePath = computed(() => (authUser.value ? `${myProfilePath.value}/favorite` : '/login'))
+// カートの件数(ログイン時・起動時に plugins/auth.ts と stores/auth.ts で取得し、追加・削除・ログアウトで更新される)
+const { count: cartCount } = storeToRefs(useCartStore())
+// バッジが広がりすぎないよう、100件以上は「99+」にする
+const cartBadge = computed(() => (cartCount.value > 99 ? '99+' : String(cartCount.value)))
+const cartLabel = computed(() => (cartCount.value > 0 ? `カート（${cartCount.value}件）` : 'カート'))
 // アカウントのボタンに出す文字(ユーザー名の頭文字)
 const userInitial = computed(() => (authUser.value?.username || '?').trim().charAt(0).toUpperCase())
 
