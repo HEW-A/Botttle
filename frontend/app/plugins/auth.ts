@@ -9,5 +9,15 @@ export default defineNuxtPlugin(async () => {
   if (!authStore.isLoggedIn) return
 
   // カートの取得に失敗しても画面の表示は止めない(カート画面を開いたときに取り直し、エラーはそこでトーストに出す)
-  await cartStore.fetch().catch(() => {})
+  if (import.meta.server) {
+    await cartStore.fetch().catch(() => {})
+    return
+  }
+
+  // クライアントでは、SSRで取得したカートがそのまま引き継がれるので取り直さない。
+  // ここで取り直すとHydrationより前に件数が変わり、サーバーが描いたHTMLと食い違うことがあるため、
+  // SSRで取得できなかったときだけ、Hydrationが終わってから取得する
+  if (!cartStore.loaded) {
+    onNuxtReady(() => cartStore.fetch().catch(() => {}))
+  }
 })
