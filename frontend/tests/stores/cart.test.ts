@@ -17,6 +17,7 @@ vi.stubGlobal('useRuntimeConfig', () => ({ public: { apiBase: 'http://api.test' 
 vi.stubGlobal('useRequestHeaders', () => ({}))
 vi.stubGlobal('navigateTo', navigateToMock)
 vi.stubGlobal('useAuthStore', () => authStore)
+vi.stubGlobal('useNuxtApp', () => ({ runWithContext: <T>(fn: () => T) => fn() }))
 
 const { useCartStore } = await import('../../app/stores/cart')
 

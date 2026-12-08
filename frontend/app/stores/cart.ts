@@ -5,6 +5,11 @@ import { calcSubtotal, getErrorStatus } from '../utils/cart'
 // チャットボットは利用権の購入のため、同じ商品は1点までとする(数量の概念を持たない)
 // エラーは画面に出さずに呼び出し元へ投げる(トーストを出すかどうかは各画面で決める)
 export const useCartStore = defineStore('cart', () => {
+  // SSR中は await の後に Nuxt のコンテキストが失われることがあるため、store を作った時点で取っておき、
+  // API呼び出し・ログイン画面への移動は runWithContext の中で行う
+  const nuxtApp = useNuxtApp()
+  const authStore = useAuthStore()
+
   const items = ref<CartItem[]>([])
   /** GET /api/cart の取得中かどうか */
   const loading = ref(false)
@@ -31,20 +36,22 @@ export const useCartStore = defineStore('cart', () => {
   // SSR中はブラウザのCookieが自動送信されないため、受信したリクエストのCookieヘッダーを明示的に転送する
   // (クライアントでは useRequestHeaders は空を返し、credentials: 'include' でCookieが送られる)
   function request<T>(path: string, options: { method?: 'GET' | 'POST' | 'DELETE'; body?: Record<string, unknown> } = {}) {
-    return $fetch<T>(path, {
-      baseURL: useRuntimeConfig().public.apiBase,
-      credentials: 'include',
-      headers: useRequestHeaders(['cookie']),
-      ...options,
-    })
+    return nuxtApp.runWithContext(() =>
+      $fetch<T>(path, {
+        baseURL: useRuntimeConfig().public.apiBase,
+        credentials: 'include',
+        headers: useRequestHeaders(['cookie']),
+        ...options,
+      }),
+    )
   }
 
   // 401(ログインの期限切れなど)のときは、ログイン状態とカートを消してログイン画面へ移す
   function handleUnauthorized(error: unknown) {
     if (getErrorStatus(error) !== 401) return
-    useAuthStore().user = null
+    authStore.user = null
     reset()
-    navigateTo('/login')
+    nuxtApp.runWithContext(() => navigateTo('/login'))
   }
 
   function markPending(id: string) {
