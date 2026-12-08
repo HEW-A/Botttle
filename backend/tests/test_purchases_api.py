@@ -244,9 +244,9 @@ def test_get_balance(client):
 
 
 def _chain(rows):
-    """select / eq / order / range を何回呼んでも同じモックを返すクエリ"""
+    """select / eq / in_ / limit / order / range を何回呼んでも同じモックを返すクエリ"""
     query = MagicMock()
-    for name in ("select", "eq", "order", "range"):
+    for name in ("select", "eq", "in_", "limit", "order", "range"):
         getattr(query, name).return_value = query
     query.execute.return_value = _db_result(rows)
     return query
@@ -281,13 +281,21 @@ def _purchase_row(**overrides):
     return row
 
 
-def _get(client, url, rows=(), user=USER):
-    """ログイン済みで supabase をモックにしてGETし、(レスポンス, クエリ, db) を返す"""
+def _get(client, url, rows=(), user=USER, type_rows=({"type_id": 7},), coin_rows=()):
+    """
+    ログイン済みで supabase をモックにしてGETし、(レスポンス, 購入のクエリ, db) を返す。
+    支払った金額の問い合わせ用のクエリは db.queries["coin_transaction_type" / "coin_transaction"] に入る。
+    """
+    queries = {
+        "purchases": _chain(list(rows)),
+        "coin_transaction_type": _chain(list(type_rows)),
+        "coin_transaction": _chain(list(coin_rows)),
+    }
     with _login("purchases", user), patch("purchases.routes.supabase") as db:
-        query = _chain(list(rows))
-        db.table.return_value = query
+        db.table.side_effect = lambda name: queries[name]
         response = client.get(url)
-    return response, query, db
+    db.queries = queries
+    return response, queries["purchases"], db
 
 
 PRODUCT_FIELDS = {
@@ -317,9 +325,17 @@ def test_list_purchases_returns_history_items(client):
         comment="とても便利",
         update_at="2026-11-22T01:00:00+00:00",
     )
-    response, query, db = _get(client, "/api/purchases", [reviewed, _purchase_row()])
+    coin_rows = [
+        {"related_id": "p-2", "amount": -1000},
+        {"related_id": "p-1", "amount": -1000},
+    ]
+    response, query, db = _get(client, "/api/purchases", [reviewed, _purchase_row()], coin_rows=coin_rows)
 
-    db.table.assert_called_once_with("purchases")
+    assert [c.args[0] for c in db.table.call_args_list] == [
+        "purchases",
+        "coin_transaction_type",
+        "coin_transaction",
+    ]
     query.select.assert_called_once_with(EXPECTED_HISTORY_COLUMNS)
     # 自分の購入だけを、履歴から非表示にしていないものに絞る。出品中かどうかでは絞らない
     assert query.eq.call_args_list == [call("buyer_id", "buyer01"), call("is_deleted", False)]
@@ -350,18 +366,26 @@ def test_list_purchases_returns_history_items(client):
 
 
 def test_list_purchases_returns_empty_list_when_no_purchase(client):
-    response, _, _ = _get(client, "/api/purchases")
+    response, _, db = _get(client, "/api/purchases")
 
     assert response.status_code == 200
     assert response.get_json() == []
+    # 購入がなければ、支払った金額の問い合わせはしない
+    db.table.assert_called_once_with("purchases")
 
 
 def test_list_purchases_uses_logged_in_user_only(client):
     other = {"user_id": "buyer02", "username": "other"}
-    _, query, _ = _get(client, "/api/purchases?buyer_id=buyer01", user=other)
+    _, query, db = _get(
+        client,
+        "/api/purchases?buyer_id=buyer01",
+        [_purchase_row()],
+        user=other,
+    )
 
     # クエリパラメータの buyer_id は使わず、ログイン中のユーザーで絞る
     assert query.eq.call_args_list[0] == call("buyer_id", "buyer02")
+    assert db.queries["coin_transaction"].eq.call_args_list[0] == call("user_id", "buyer02")
 
 
 def test_list_purchases_keeps_review_with_comment_none(client):
@@ -411,6 +435,64 @@ def test_list_purchases_returns_400_for_invalid_paging(client, query_string):
 
 
 # ============================================================
+# GET /api/purchases: 金額は、購入のとき実際に支払った金額
+# ============================================================
+
+
+def test_list_purchases_returns_paid_amount_instead_of_current_price(client):
+    # 購入後に出品者が価格を変えて、現在の価格は1000円。購入のときは800円で買った
+    rows = [_purchase_row(purchase_id="p-1", chatbot=_chatbot(price=1000))]
+    coin_rows = [{"related_id": "p-1", "amount": -800}]
+    response, _, db = _get(client, "/api/purchases", rows, coin_rows=coin_rows)
+
+    assert response.get_json()[0]["price"] == 800
+
+    type_query = db.queries["coin_transaction_type"]
+    type_query.select.assert_called_once_with("type_id")
+    type_query.eq.assert_called_once_with("type_name", "purchase")
+    type_query.limit.assert_called_once_with(1)
+
+    coin_query = db.queries["coin_transaction"]
+    coin_query.select.assert_called_once_with("related_id, amount")
+    # 購入者本人の、購入の種類の記録だけを、この画面の購入のIDで引く
+    assert coin_query.eq.call_args_list == [call("user_id", "buyer01"), call("type_id", 7)]
+    coin_query.in_.assert_called_once_with("related_id", ["p-1"])
+
+
+def test_list_purchases_matches_paid_amount_by_purchase(client):
+    # カート購入のように、同じ日時の購入が複数あっても、購入ごとの金額を対応させる
+    rows = [
+        _purchase_row(purchase_id="p-2", chatbot=_chatbot(price=500)),
+        _purchase_row(purchase_id="p-1", chatbot=_chatbot(price=500)),
+    ]
+    coin_rows = [
+        {"related_id": "p-1", "amount": -300},
+        {"related_id": "p-2", "amount": -450},
+    ]
+    response, _, db = _get(client, "/api/purchases", rows, coin_rows=coin_rows)
+
+    assert [item["price"] for item in response.get_json()] == [450, 300]
+    db.queries["coin_transaction"].in_.assert_called_once_with("related_id", ["p-2", "p-1"])
+
+
+def test_list_purchases_price_is_null_without_coin_record(client):
+    # コインの記録がない購入は、現在の価格で代用せず null にする
+    response, _, _ = _get(client, "/api/purchases", [_purchase_row()], coin_rows=[])
+
+    assert response.status_code == 200
+    assert response.get_json()[0]["price"] is None
+
+
+def test_list_purchases_price_is_null_without_purchase_type(client):
+    response, _, db = _get(client, "/api/purchases", [_purchase_row()], type_rows=[])
+
+    assert response.status_code == 200
+    assert response.get_json()[0]["price"] is None
+    # 購入の種類が見つからなければ、コインの記録は引かない
+    db.queries["coin_transaction"].execute.assert_not_called()
+
+
+# ============================================================
 # GET /api/purchases/bots (購入済みチャットボット一覧)
 # ============================================================
 
@@ -427,6 +509,7 @@ def test_list_purchased_bots_returns_products_with_purchase_date(client):
     ]
     response, query, db = _get(client, "/api/purchases/bots", rows)
 
+    # 商品の一覧なので、支払った金額の問い合わせはしない(price は現在の商品の価格)
     db.table.assert_called_once_with("purchases")
     query.select.assert_called_once_with(EXPECTED_BOTS_COLUMNS)
     # is_deleted では絞らない(履歴から非表示にした購入のBotも、購入済みとして返す)

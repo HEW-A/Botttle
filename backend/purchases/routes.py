@@ -5,16 +5,19 @@ from postgrest.exceptions import APIError
 
 from common.auth_helper import get_current_user
 from common.supabase_client import supabase
+from products.routes import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    PAGING_ERROR,
+    _parse_int,
+    _to_product,
+)
 
 purchases_bp = Blueprint("purchases", __name__)
 
 LOGIN_REQUIRED_ERROR = "ログインが必要です"
 INVALID_ID_ERROR = "無効なchatbot_idです"
 INVALID_TOTAL_ERROR = "expected_total(画面に表示している合計金額)を0以上の整数で指定してください"
-
-DEFAULT_LIMIT = 20
-MAX_LIMIT = 100
-PAGING_ERROR = f"limit は1〜{MAX_LIMIT}、offset は0以上の整数で指定してください"
 
 # DB関数 purchase_chatbots が RAISE EXCEPTION で返すエラーコードと、APIで返す内容の対応。
 # 残高確認・購入記録の追加・コインの減算・カートからの削除を1トランザクションで行うため、
@@ -45,6 +48,10 @@ HISTORY_COLUMNS = (
 )
 PURCHASED_BOTS_COLUMNS = f"purchsed_at, {CHATBOT_COLUMNS}"
 
+# コインの記録(coin_transaction)のうち、購入の記録の種類。
+# DB関数 purchase_chatbots が、この名前の type_id で記録している。
+PURCHASE_TYPE_NAME = "purchase"
+
 
 def _normalize_chatbot_id(value):
     """UUIDとして正しければ正規化した文字列、正しくなければNoneを返す"""
@@ -69,16 +76,6 @@ def _parse_expected_total(body):
     return value
 
 
-def _parse_int(value, default):
-    """未指定ならdefault、整数ならその値、整数でなければNoneを返す"""
-    if value is None:
-        return default
-    try:
-        return int(value)
-    except ValueError:
-        return None
-
-
 def _parse_paging():
     """(limit, offset) を返す。不正な値ならNoneを返す"""
     limit = _parse_int(request.args.get("limit"), DEFAULT_LIMIT)
@@ -88,21 +85,39 @@ def _parse_paging():
     return limit, offset
 
 
-def _to_product(chatbot):
-    """購入したBotの1件を、商品一覧(GET /api/products)と同じ8項目の辞書に変換する"""
-    return {
-        "chatbot_id": chatbot["chatbot_id"],
-        "bot_name": chatbot["bot_name"],
-        "price": chatbot["price"],
-        "description": chatbot["description"],
-        "thumbnail_url": chatbot["thumbnail_url"],
-        "category_id": chatbot.get("category_id"),
-        "username": (chatbot.get("users") or {}).get("username"),
-        "category_name": (chatbot.get("category") or {}).get("category_name"),
-    }
+def _paid_amounts(buyer_id, purchase_ids):
+    """
+    購入ごとに、実際に支払った金額を返す。{purchase_id: 金額}
+    購入のとき、DB関数が coin_transaction に「マイナスの金額」の行を、
+    related_id = purchase_id で1行ずつ追加している。その符号を反転して使う。
+    purchases と coin_transaction を結合できる外部キーがあるか分からないため、
+    結合(PostgRESTの埋め込み)ではなく、購入のIDの一覧で2回目の問い合わせをしている。
+    """
+    if not purchase_ids:
+        return {}
+
+    type_response = (
+        supabase.table("coin_transaction_type")
+        .select("type_id")
+        .eq("type_name", PURCHASE_TYPE_NAME)
+        .limit(1)
+        .execute()
+    )
+    if not type_response.data:
+        return {}
+
+    response = (
+        supabase.table("coin_transaction")
+        .select("related_id, amount")
+        .eq("user_id", buyer_id)
+        .eq("type_id", type_response.data[0]["type_id"])
+        .in_("related_id", purchase_ids)
+        .execute()
+    )
+    return {row["related_id"]: -row["amount"] for row in response.data}
 
 
-def _to_purchase(row):
+def _to_purchase(row, paid_amounts):
     """購入履歴の1件。レビューは reviews/routes.py の返し方(rating / comment / reviewed_at)にそろえる"""
     review = None
     if row["rating"] is not None:
@@ -118,6 +133,9 @@ def _to_purchase(row):
         "payment_method": row["payment_method"],
         "review": review,
         **_to_product(row["chatbot"]),
+        # 履歴の price は、現在の商品の価格ではなく、購入のとき実際に支払った金額。
+        # コインの記録が見つからない購入は null にする。
+        "price": paid_amounts.get(row["purchase_id"]),
     }
 
 
@@ -173,6 +191,7 @@ def list_purchases():
     """
     ログイン中のユーザーの購入履歴(購入日時の新しい順)。
     履歴から非表示にした購入(is_deleted = true)は含めない。
+    金額(price)は、購入のとき実際に支払った金額。
     """
     current_user = get_current_user()
     if current_user is None:
@@ -183,14 +202,16 @@ def list_purchases():
         return jsonify({"error": PAGING_ERROR}), 400
     limit, offset = paging
 
+    buyer_id = current_user["user_id"]
     query = (
         supabase.table("purchases")
         .select(HISTORY_COLUMNS)
-        .eq("buyer_id", current_user["user_id"])
+        .eq("buyer_id", buyer_id)
         .eq("is_deleted", False)
     )
-    response = _fetch_page(query, limit, offset)
-    return jsonify([_to_purchase(row) for row in response.data])
+    rows = _fetch_page(query, limit, offset).data
+    paid_amounts = _paid_amounts(buyer_id, [row["purchase_id"] for row in rows])
+    return jsonify([_to_purchase(row, paid_amounts) for row in rows])
 
 
 @purchases_bp.get("/bots")
@@ -199,6 +220,7 @@ def list_purchased_bots():
     ログイン中のユーザーが購入したチャットボットの一覧(購入日時の新しい順)。
     購入済みかどうかは is_deleted に関係なく判定する(購入・レビューと同じ方針)。
     同じBotは購入できないので、1つのBotは1行になる。
+    商品の一覧なので、price は現在の商品の価格(商品一覧と同じ)。
     """
     current_user = get_current_user()
     if current_user is None:
