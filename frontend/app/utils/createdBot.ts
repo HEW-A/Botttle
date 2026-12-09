@@ -23,14 +23,6 @@ export function resolveCreatedBotsTab(
   return 'listed'
 }
 
-/** 出品する前に設定が必要な項目の名前(価格・カテゴリ)。サムネイル画像は任意なので含めない */
-export function missingListingFields(bot: Pick<CreatedBot, 'price' | 'category_id'>): string[] {
-  const missing: string[] = []
-  if (bot.price === null) missing.push('価格')
-  if (bot.category_id === null) missing.push('カテゴリ')
-  return missing
-}
-
 /** 日時を「2026/12/05」の形にする(日本時間) */
 export function formatCreatedBotDate(value: string): string {
   const date = new Date(value)

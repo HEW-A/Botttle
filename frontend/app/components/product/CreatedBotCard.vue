@@ -30,14 +30,6 @@
         <template v-if="bot.is_listed">販売 {{ bot.sales_count.toLocaleString('ja-JP') }}件 ・ </template>更新 {{ formatCreatedBotDate(bot.updated_at) }}
       </span>
 
-      <p v-if="missing.length > 0" class="flex items-center gap-1.5 border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
-        <svg class="flex-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"></circle>
-          <path d="M12 7v6M12 16.5v.5"></path>
-        </svg>
-        出品前に設定：{{ missing.join('・') }}
-      </p>
-
       <div class="mt-auto flex gap-2 pt-1.5">
         <template v-if="bot.is_listed">
           <UButton variant="outline" :to="`/chatbot/${bot.chatbot_id}`" class="flex-1 justify-center px-2">商品ページ</UButton>
@@ -55,10 +47,7 @@
 <script setup lang="ts">
 import type { CreatedBot } from '../../../types/createdBot'
 
-const props = defineProps<{
+defineProps<{
   bot: CreatedBot
 }>()
-
-// 下書きのときだけ、出品前に設定が必要な項目を表示する
-const missing = computed(() => (props.bot.is_listed ? [] : missingListingFields(props.bot)))
 </script>
