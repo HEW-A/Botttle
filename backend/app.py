@@ -1,3 +1,4 @@
+import logging
 import os
 
 from dotenv import load_dotenv
@@ -69,7 +70,22 @@ def create_app():
 
     return app
 
+def warm_up_rag():
+    """
+    RAGの埋め込みモデルを起動時に読み込んでおく。
+    最初のPDFアップロードや質問で、モデルの読み込み（初回はダウンロード）を待たずに済む。
+    失敗してもRAG以外のAPIは使えるよう、ログだけ残して起動を続ける。
+    """
+    try:
+        from rag.embedder import warm_up
+        warm_up()
+    except Exception:
+        logging.getLogger(__name__).exception("RAGのモデルを起動時に読み込めませんでした")
+
 
 if __name__ == "__main__":
     app = create_app()
+    # debug の自動再起動では親プロセスでも実行されるので、実際に動く子プロセスでだけ読み込む
+    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        warm_up_rag()
     app.run(debug=True, host="127.0.0.1", port=5000)
