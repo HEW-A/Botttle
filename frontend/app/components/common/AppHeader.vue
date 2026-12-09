@@ -10,7 +10,7 @@
         <template v-if="isLoggedIn">
           <NuxtLink to="/botarena" class="text-sm whitespace-nowrap text-slate-700 transition-colors hover:text-primary">BotArena</NuxtLink>
           <NuxtLink to="/chatbot/creation" class="text-sm whitespace-nowrap text-slate-700 transition-colors hover:text-primary">ボットを作成する</NuxtLink>
-          <NuxtLink :to="myCreatedPath" class="text-sm whitespace-nowrap text-slate-700 transition-colors hover:text-primary">出品する</NuxtLink>
+          <NuxtLink :to="myCreatedPath" class="text-sm whitespace-nowrap text-slate-700 transition-colors hover:text-primary">自分のボット</NuxtLink>
         </template>
       </div>
 
@@ -95,7 +95,7 @@
       <template v-if="isLoggedIn">
         <NuxtLink to="/botarena" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">BotArena</NuxtLink>
         <NuxtLink to="/chatbot/creation" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">ボットを作成する</NuxtLink>
-        <NuxtLink :to="myCreatedPath" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">出品する</NuxtLink>
+        <NuxtLink :to="myCreatedPath" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">自分のボット</NuxtLink>
       </template>
 
       <div class="my-2 h-px bg-slate-200"></div>
