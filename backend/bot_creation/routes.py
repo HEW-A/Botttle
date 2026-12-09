@@ -16,7 +16,6 @@ except ImportError:
 
 from common.supabase_client import supabase
 from common.auth_helper import get_current_user
-from rag.service import ingest_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +66,19 @@ def _validate_pdf(file, file_bytes: bytes) -> str | None:
         return "PDFの読み込みに失敗しました(壊れている可能性があります)"
 
     return None
+
+def ingest_pdf(chatbot_id: str, pdf_id: str, file_bytes: bytes, file_name: str) -> None:
+    """
+    rag.service.ingest_pdf を呼ぶ。rag は使うときに読み込む。
+    （ファイルの先頭で読み込むと、RAGの設定ミスやライブラリ不足で、
+      ボット作成と関係ないAPIまで含めてバックエンド全体が起動しなくなるため）
+    """
+    try:
+        from rag.service import ingest_pdf as rag_ingest_pdf
+    except Exception as error:
+        # 読み込みの失敗はサーバー側の問題。ValueError のままだと「PDFの中身の問題」と区別できないので変える
+        raise RuntimeError("RAGを読み込めませんでした") from error
+    rag_ingest_pdf(chatbot_id, pdf_id, file_bytes, file_name)
 
 PDF_TEXT_UNREADABLE = "文字を読み取れませんでした。文字を選択できるPDF（スキャンしたものではないPDF）を使ってください"
 SERVER_INGEST_FAILED = "サーバーで処理できませんでした。時間をおいてもう一度お試しください"

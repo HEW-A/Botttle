@@ -199,6 +199,15 @@ def test_upload_single_pdf_rolls_back_when_rag_ingest_fails(error, expected_reas
     upload_path = mock_supabase.storage.from_.return_value.upload.call_args.args[0]
     mock_supabase.storage.from_.return_value.remove.assert_called_once_with([upload_path])
 
+def test_ingest_pdf_treats_rag_import_error_as_server_problem():
+    """rag を読み込めないときは、PDFの中身の問題（ValueError）ではなくサーバーの問題として扱うこと。"""
+    from bot_creation import routes
+
+    # rag.service を None にすると、読み込もうとしたときにエラーになる
+    with patch.dict("sys.modules", {"rag.service": None}):
+        with pytest.raises(RuntimeError, match="RAGを読み込めませんでした"):
+            routes.ingest_pdf("bot-1", "pdf-1", b"x", "a.pdf")
+
 def test_upload_single_pdf_raises_when_validation_fails():
     file = FakeFile("image.png")
 
