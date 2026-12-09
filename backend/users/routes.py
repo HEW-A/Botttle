@@ -249,6 +249,7 @@ def get_created_bots(user_id):
 
     return jsonify(
         {
+            "username": user["username"],
             "is_self": is_self,
             "bots": [_to_created_bot(row, sales_counts) for row in rows],
         }
