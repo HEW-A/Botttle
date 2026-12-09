@@ -8,9 +8,11 @@ LLM に送る履歴は「要約 ＋ まだ要約していないメッセージ�
 
 import logging
 
+from datetime import datetime, timedelta, timezone
 from rag import config
 from rag.db import get_supabase
 from rag.llm import summarize_conversation
+from rag import config
 
 logger = logging.getLogger(__name__)
 
@@ -72,14 +74,24 @@ def list_messages(conversation_id):
     return res.data or []
 
 
+def _now():
+    """保存する時刻（テストで差し替えられるよう、関数にしておく）"""
+    return datetime.now(timezone.utc)
+
+
 def save_turn(conversation_id, question, answer):
     """
-    質問と回答を保存する。
-    created_at で順番を決めるので、同じ時刻にならないよう1件ずつ保存する。
+    質問と回答を1回の insert でまとめて保存する（片方だけ残ることがないように）。
+    created_at で順番を決めるので、回答の時刻を質問より少しだけ後にしておく。
     """
-    table = get_supabase().table("messages")
-    table.insert({"conversation_id": str(conversation_id), "role": "user", "content": question}).execute()
-    table.insert({"conversation_id": str(conversation_id), "role": "ai", "content": answer}).execute()
+    asked_at = _now()
+    answered_at = asked_at + timedelta(milliseconds=1)
+    get_supabase().table("messages").insert([
+        {"conversation_id": str(conversation_id), "role": "user", "content": question,
+         "created_at": asked_at.isoformat()},
+        {"conversation_id": str(conversation_id), "role": "ai", "content": answer,
+         "created_at": answered_at.isoformat()},
+    ]).execute()
 
 
 def _unsummarized_messages(conversation):

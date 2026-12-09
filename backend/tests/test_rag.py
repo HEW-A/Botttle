@@ -358,3 +358,18 @@ def test_openai_omits_reasoning_when_empty(monkeypatch):
 
     assert "reasoning" not in client.responses.create.call_args.kwargs
     assert result["answer"] == "はい" and result["cost_yen"] > 0
+
+def test_save_turn_inserts_question_and_answer_together(monkeypatch):
+    """質問と回答を1回の insert で保存し、回答のほうが後の時刻になること"""
+    from rag import history
+    sb = MagicMock()
+    monkeypatch.setattr(history, "get_supabase", lambda: sb)
+
+    history.save_turn("conv-1", "質問", "回答")
+
+    sb.table.assert_called_once_with("messages")
+    sb.table.return_value.insert.assert_called_once()
+    rows = sb.table.return_value.insert.call_args.args[0]
+    assert [r["role"] for r in rows] == ["user", "ai"]
+    assert [r["content"] for r in rows] == ["質問", "回答"]
+    assert rows[0]["created_at"] < rows[1]["created_at"]
