@@ -118,6 +118,12 @@ def test_split_text_empty():
     assert chunker.split_text("") == []
     assert chunker.split_text("\n\n  \n") == []
 
+def test_split_sentences_keeps_numbered_items_and_abbreviations():
+    assert chunker.split_sentences("1. 電源を入れる") == ["1. 電源を入れる"]
+    assert chunker.split_sentences("Set No. 5 to on") == ["Set No. 5 to on"]
+    assert chunker.split_sentences("Use v1.2 here") == ["Use v1.2 here"]
+    assert chunker.split_sentences("It works. Then stop.") == ["It works.", "Then stop."]
+
 
 def test_japanese_wrapped_lines_join_without_space():
     assert chunker.split_text("これは折り返された\n行の例です。") == ["これは折り返された行の例です。"]
