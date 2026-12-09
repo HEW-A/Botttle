@@ -12,11 +12,11 @@
           カテゴリを読み込めませんでした。時間をおいて再度お試しください。
         </p>
         <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          <!-- TODO: カテゴリで絞り込んだ商品一覧ページができたら、そこへのリンクにする -->
-          <div
+          <NuxtLink
             v-for="category in categories"
             :key="category.category_id"
-            class="flex cursor-pointer flex-col items-center gap-2.5 border border-slate-200 bg-white px-3 py-7 text-center transition-colors hover:border-primary"
+            :to="{ path: '/search', query: toSearchQuery({ categoryId: category.category_id }) }"
+            class="flex flex-col items-center gap-2.5 border border-slate-200 bg-white px-3 py-7 text-center transition-colors hover:border-primary"
           >
             <svg
               class="text-primary"
@@ -33,7 +33,7 @@
             />
             <h3 class="text-sm font-bold text-slate-900">{{ category.category_name }}</h3>
             <span class="text-xs text-slate-500">{{ category.product_count.toLocaleString('ja-JP') }}点</span>
-          </div>
+          </NuxtLink>
         </div>
       </section>
 
@@ -54,10 +54,10 @@
       <section class="py-10">
         <div class="mb-5 flex items-baseline justify-between">
           <CommonSectionTitle size="lg">新着出品</CommonSectionTitle>
-          <a href="#" class="inline-flex items-center gap-1.5 text-sm font-bold text-primary hover:underline">
+          <NuxtLink to="/search" class="inline-flex items-center gap-1.5 text-sm font-bold text-primary hover:underline">
             もっと見る
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
-          </a>
+          </NuxtLink>
         </div>
         <ProductCardGrid :products="newProducts" :status="newStatus" :error="newError" />
       </section>

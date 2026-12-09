@@ -15,7 +15,7 @@
       </div>
 
       <form v-if="!hideSearch" class="ml-auto hidden w-64 flex-none md:block" role="search" @submit.prevent="handleSearch">
-        <UInput v-model="searchQuery" class="w-full" placeholder="Botを検索" aria-label="Botを検索" :ui="{ base: 'pe-11' }">
+        <UInput v-model="searchQuery" class="w-full" placeholder="Botを検索" aria-label="Botを検索" :maxlength="maxSearchLength" :ui="{ base: 'pe-11' }">
           <template #trailing>
             <UButton type="submit" variant="ghost" size="sm" square aria-label="検索" class="size-8 justify-center px-0">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -85,7 +85,7 @@
 
     <div v-if="mobileMenuOpen" class="sticky top-16 z-40 flex flex-col gap-1 border-b border-slate-200 bg-white px-4 py-4 md:hidden">
       <form v-if="!hideSearch" class="mb-2" role="search" @submit.prevent="handleSearch">
-        <UInput v-model="searchQuery" class="w-full" placeholder="Botを検索" aria-label="Botを検索" :ui="{ base: 'pe-11' }">
+        <UInput v-model="searchQuery" class="w-full" placeholder="Botを検索" aria-label="Botを検索" :maxlength="maxSearchLength" :ui="{ base: 'pe-11' }">
           <template #trailing>
             <UButton type="submit" variant="ghost" size="sm" square aria-label="検索" class="size-8 justify-center px-0">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -201,11 +201,24 @@ async function handleLogout() {
 }
 
 const mobileMenuOpen = ref(false)
+const route = useRoute()
 const searchQuery = ref('')
+const maxSearchLength = SEARCH_QUERY_MAX_LENGTH
 
-// 検索APIが未実装のため、現時点ではクエリの送信は行わずメニューを閉じるのみ
+// 検索結果ページを開いているときは、そのキーワードを検索欄に表示する
+watch(
+  () => (route.path === '/search' ? parseSearchQuery(route.query).q : null),
+  (q) => {
+    if (q !== null) searchQuery.value = q
+  },
+  { immediate: true },
+)
+
+// 検索結果ページへ移動する。カテゴリで絞り込み中なら、その条件は残す
 function handleSearch() {
   closeMobileMenu()
+  const categoryId = route.path === '/search' ? parseSearchQuery(route.query).categoryId : null
+  navigateTo({ path: '/search', query: toSearchQuery({ q: searchQuery.value, categoryId }) })
 }
 
 function closeMobileMenu() {

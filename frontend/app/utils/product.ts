@@ -17,5 +17,7 @@ export function toProductCard(product: Product): ProductCard {
     categoryId: product.category_id,
     priceLabel: formatPrice(product.price),
     thumbnailUrl: product.thumbnail_url,
+    description: product.description,
+    seller: product.username,
   }
 }

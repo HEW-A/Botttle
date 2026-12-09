@@ -34,4 +34,8 @@ export interface ProductCard {
   /** 表示用に整形した価格(例: "12,000 BC") */
   priceLabel: string
   thumbnailUrl: string | null
+  /** 商品の説明文。未設定なら null */
+  description: string | null
+  /** 出品者のユーザー名。未設定なら null */
+  seller: string | null
 }
