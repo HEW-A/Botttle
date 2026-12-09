@@ -27,12 +27,11 @@ create table if not exists public.bot_chunk (
 create index if not exists bot_chunk_chatbot_id_idx
     on public.bot_chunk (chatbot_id);
 
--- ベクトル検索用（コサイン距離）
-create index if not exists bot_chunk_embedding_local_idx
-    on public.bot_chunk using hnsw (embedding_local vector_cosine_ops);
-
-create index if not exists bot_chunk_embedding_openai_idx
-    on public.bot_chunk using hnsw (embedding_openai vector_cosine_ops);
+-- ベクトル用の HNSW インデックスは作らない。
+-- HNSW は全ボットのチャンクから近い ef_search 件（初期値40件）を先に取り、そのあとで
+-- chatbot_id を絞り込むため、他のボットのチャンクが多いと結果が0件になることがある。
+-- 1つのボットのチャンクは多くても数千件なので、下の検索関数では chatbot_id で絞ってから
+-- 全件で距離を計算する（bot_chunk_chatbot_id_idx が効く）。
 
 -- バックエンド（secret キー）からだけ触る前提。ポリシーは作らない
 alter table public.bot_chunk enable row level security;
@@ -58,17 +57,22 @@ returns table (
 )
 language sql stable
 as $$
+    -- まず chatbot_id で絞り込む（materialized にして、先に全ボットからベクトル検索されないようにする）
+    with candidates as materialized (
+        select c.chunk_id, c.pdf_id, c.page, c.chunk_index, c.is_doc_info, c.content,
+               c.embedding_local <=> query_embedding as distance
+        from public.bot_chunk c
+        where c.chatbot_id = p_chatbot_id
+          and c.embedding_local is not null
+    )
     select c.chunk_id, c.pdf_id, p.file_name, c.page, c.chunk_index,
            c.is_doc_info, c.content,
-           1 - (c.embedding_local <=> query_embedding) as similarity
-    from public.bot_chunk c
+           1 - c.distance as similarity
+    from candidates c
     join public.bot_pdf p on p.pdf_id = c.pdf_id
-    where c.chatbot_id = p_chatbot_id
-      and c.embedding_local is not null
-    order by c.embedding_local <=> query_embedding
+    order by c.distance
     limit match_count;
 $$;
-
 create or replace function public.match_bot_chunks_openai(
     p_chatbot_id    uuid,
     query_embedding vector(1536),
@@ -86,13 +90,19 @@ returns table (
 )
 language sql stable
 as $$
+    -- まず chatbot_id で絞り込む（materialized にして、先に全ボットからベクトル検索されないようにする）
+    with candidates as materialized (
+        select c.chunk_id, c.pdf_id, c.page, c.chunk_index, c.is_doc_info, c.content,
+               c.embedding_openai <=> query_embedding as distance
+        from public.bot_chunk c
+        where c.chatbot_id = p_chatbot_id
+          and c.embedding_openai is not null
+    )
     select c.chunk_id, c.pdf_id, p.file_name, c.page, c.chunk_index,
            c.is_doc_info, c.content,
-           1 - (c.embedding_openai <=> query_embedding) as similarity
-    from public.bot_chunk c
+           1 - c.distance as similarity
+    from candidates c
     join public.bot_pdf p on p.pdf_id = c.pdf_id
-    where c.chatbot_id = p_chatbot_id
-      and c.embedding_openai is not null
-    order by c.embedding_openai <=> query_embedding
+    order by c.distance
     limit match_count;
 $$;
