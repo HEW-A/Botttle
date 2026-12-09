@@ -360,6 +360,16 @@ def test_ollama_connection_error(monkeypatch):
         with pytest.raises(llm.LLMError):
             llm.generate_answer("質問", "資料")
 
+def test_empty_answer_is_an_error(monkeypatch):
+    """空の回答は、回答として返さずにエラーにすること（会話の履歴に保存しないため）"""
+    monkeypatch.setattr(llm, "LLM_PROVIDER", "ollama")
+    empty = _response(200, {"message": {"content": ""}, "prompt_eval_count": 10,
+                            "eval_count": 0, "done_reason": "stop"})
+
+    with patch.object(llm.requests, "post", return_value=empty):
+        with pytest.raises(llm.LLMError):
+            llm.generate_answer("質問", "資料")
+
 
 def test_openai_omits_reasoning_when_empty(monkeypatch):
     monkeypatch.setattr(llm, "LLM_PROVIDER", "openai")

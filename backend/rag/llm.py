@@ -49,7 +49,6 @@ SUMMARY_PROMPT = f"""あなたは、ユーザーとアシスタントの会話�
 - 要約だけを出力してください。"""
 
 NO_CONTEXT_ANSWER = "資料には書かれていません。"
-EMPTY_ANSWER = "回答を生成できませんでした。時間をおいてもう一度お試しください。"
 
 OLLAMA_TIMEOUT = 300         # 秒
 
@@ -215,6 +214,9 @@ def generate_answer(question, context, history=None, summary=""):
 
     start = time.perf_counter()
     result = _call(SYSTEM_PROMPT, messages, MAX_OUTPUT_TOKENS)
+    # 空の回答はエラーにする（「回答を生成できませんでした」を会話の履歴に保存しないため）
+    if not result[0]:
+        raise LLMError("回答が空でした")
     return _result(*result, time.perf_counter() - start)
 
 
