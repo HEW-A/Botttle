@@ -267,6 +267,7 @@ def test_get_created_bots_for_self_includes_drafts(client):
 
     assert response.status_code == 200
     assert response.get_json() == {
+        "username": "太郎",
         "is_self": True,
         "bots": [
             {
@@ -326,7 +327,7 @@ def test_get_created_bots_skips_sales_query_when_no_bots(client):
         response = client.get(f"/api/users/{USER_ID}/bots")
 
     assert response.status_code == 200
-    assert response.get_json() == {"is_self": True, "bots": []}
+    assert response.get_json() == {"username": "太郎", "is_self": True, "bots": []}
     queries["purchases"].in_.assert_not_called()
 
 
