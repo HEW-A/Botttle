@@ -16,6 +16,11 @@ MAX_PROFILE_LENGTH = 160
 PROFILE_COLUMNS = (
     "user_id, username, profile_image_url, developer_profile, create_at"
 )
+# 作成したボットの一覧で返す列。category は商品APIと同じく結合してカテゴリ名を取る
+CREATED_BOT_COLUMNS = (
+    "chatbot_id, bot_name, price, thumbnail_url, category_id, is_listed, "
+    "update_at, category(category_name)"
+)
 
 
 def _valid_user_id(user_id):
@@ -54,6 +59,53 @@ def _get_sales_count(chatbot_ids):
         .execute()
     )
     return len(response.data)
+
+
+def _get_sales_counts(chatbot_ids):
+    """ボットごとの販売数を {chatbot_id: 件数} で返す"""
+    if not chatbot_ids:
+        return {}
+    response = (
+        supabase.table("purchases")
+        .select("chatbot_id")
+        .in_("chatbot_id", chatbot_ids)
+        .execute()
+    )
+    counts = {}
+    for purchase in response.data:
+        chatbot_id = purchase["chatbot_id"]
+        counts[chatbot_id] = counts.get(chatbot_id, 0) + 1
+    return counts
+
+
+def _list_created_bots(user_id, include_drafts):
+    query = (
+        supabase.table("chatbot")
+        .select(CREATED_BOT_COLUMNS)
+        .eq("creator_id", user_id)
+    )
+    # 下書き(未出品)は本人にだけ見せるため、本人以外には出品中のボットだけを返す。
+    # フロントで絞り込むと下書きがレスポンスに含まれてしまうので、必ずここで絞る。
+    if not include_drafts:
+        query = query.eq("is_listed", True)
+    response = (
+        query.order("update_at", desc=True).order("chatbot_id").execute()
+    )
+    return response.data
+
+
+def _to_created_bot(row, sales_counts):
+    return {
+        "chatbot_id": row["chatbot_id"],
+        "bot_name": row["bot_name"],
+        "price": row.get("price"),
+        "thumbnail_url": row.get("thumbnail_url"),
+        "category_id": row.get("category_id"),
+        "category_name": (row.get("category") or {}).get("category_name"),
+        "is_listed": bool(row.get("is_listed")),
+        "updated_at": row["update_at"],
+        "sales_count": sales_counts.get(row["chatbot_id"], 0),
+    }
 
 
 def _get_arena_stats(chatbot_ids):
@@ -174,6 +226,33 @@ def get_profile(user_id):
         return jsonify({"error": "ユーザーが見つかりません"}), 404
 
     return jsonify(_build_profile(user, get_current_user()))
+
+
+@users_bp.get("/<user_id>/bots")
+def get_created_bots(user_id):
+    """
+    ユーザーが作成したボットの一覧(更新日時が新しい順)。
+    本人には出品中と下書き(is_listed=false)の両方を、他人には出品中だけを返す。
+    """
+    if not _valid_user_id(user_id):
+        return jsonify({"error": "ユーザーが見つかりません"}), 404
+
+    user = _find_user(user_id)
+    if user is None:
+        return jsonify({"error": "ユーザーが見つかりません"}), 404
+
+    current_user = get_current_user()
+    is_self = current_user is not None and current_user["user_id"] == user_id
+
+    rows = _list_created_bots(user_id, include_drafts=is_self)
+    sales_counts = _get_sales_counts([row["chatbot_id"] for row in rows])
+
+    return jsonify(
+        {
+            "is_self": is_self,
+            "bots": [_to_created_bot(row, sales_counts) for row in rows],
+        }
+    )
 
 
 @users_bp.patch("/<user_id>")
