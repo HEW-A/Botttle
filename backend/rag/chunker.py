@@ -101,8 +101,11 @@ def split_text(text):
     for unit in units:
         if len(unit) > CHUNK_MAX:
             flush()
-            chunks.extend(split_long(unit))
-            current, overlap_count = [], 0
+            pieces = split_long(unit)
+            chunks.extend(pieces)
+            # 次のチャンクの頭に、最後の断片の末尾を重ねる
+            current = take_overlap([pieces[-1]])
+            overlap_count = len(current)
             continue
 
         if joined_length(current + [unit]) > CHUNK_MAX:

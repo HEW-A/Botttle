@@ -118,6 +118,16 @@ def test_split_text_empty():
     assert chunker.split_text("") == []
     assert chunker.split_text("\n\n  \n") == []
 
+def test_split_text_overlaps_after_long_line():
+    """長い1文を分けたあとも、次のチャンクと重なりがあること"""
+    long_line = "".join(f"{i:04d}" for i in range(500)) + "。"   # 2001文字の1文
+    text = long_line + "\n" + "続きの文章です。" * 40
+    chunks = chunker.split_text(text)
+    pieces = chunker.split_long(long_line)
+    after = chunks[len(pieces)]
+    assert after.startswith(pieces[-1][-chunker.OVERLAP:])
+    assert all(len(c) <= chunker.CHUNK_MAX for c in chunks)
+
 def test_split_sentences_keeps_numbered_items_and_abbreviations():
     assert chunker.split_sentences("1. 電源を入れる") == ["1. 電源を入れる"]
     assert chunker.split_sentences("Set No. 5 to on") == ["Set No. 5 to on"]
