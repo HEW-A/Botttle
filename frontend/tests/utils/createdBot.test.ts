@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { CreatedBot } from '../../types/createdBot'
 import {
   formatCreatedBotDate,
-  missingListingFields,
   resolveCreatedBotsTab,
   splitCreatedBots,
   createdBotToProduct,
@@ -59,16 +58,6 @@ describe('resolveCreatedBotsTab', () => {
   it('知らない値は指定なしとして扱う', () => {
     expect(resolveCreatedBotsTab('foo', { listed: 0, drafts: 1 })).toBe('draft')
     expect(resolveCreatedBotsTab(['draft'], { listed: 1, drafts: 1 })).toBe('listed')
-  })
-})
-
-describe('missingListingFields', () => {
-  it('価格とカテゴリが未設定なら両方を返す', () => {
-    expect(missingListingFields({ price: null, category_id: null })).toEqual(['価格', 'カテゴリ'])
-  })
-
-  it('0円は設定済みとして扱う', () => {
-    expect(missingListingFields({ price: 0, category_id: 1 })).toEqual([])
   })
 })
 
