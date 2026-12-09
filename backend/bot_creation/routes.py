@@ -1,4 +1,5 @@
 import io
+import logging
 import uuid
 import re
 
@@ -15,7 +16,9 @@ except ImportError:
 
 from common.supabase_client import supabase
 from common.auth_helper import get_current_user
-from rag.service import ingest_pdf_safely
+from rag.service import ingest_pdf
+
+logger = logging.getLogger(__name__)
 
 bot_creation_bp = Blueprint("bot_creation", __name__)
 
@@ -65,6 +68,35 @@ def _validate_pdf(file, file_bytes: bytes) -> str | None:
 
     return None
 
+PDF_TEXT_UNREADABLE = "文字を読み取れませんでした。文字を選択できるPDF（スキャンしたものではないPDF）を使ってください"
+SERVER_INGEST_FAILED = "サーバーで処理できませんでした。時間をおいてもう一度お試しください"
+
+def _ingest_or_rollback(chatbot_id: str, pdf_id: str, file_path: str, file_bytes: bytes, file_name: str) -> None:
+    """
+    PDFをRAG用に取り込む。失敗したら保存を取り消し、
+    ユーザーがすべきことを書いた ValueError を投げる（_process_pdfs が failed に入れる）。
+    """
+    try:
+        ingest_pdf(chatbot_id, pdf_id, file_bytes, file_name)
+        return
+    except ValueError:
+        # 文字がない・読み込めないなど、PDFの中身の問題
+        logger.warning("[ingest] PDFから文章を取り出せませんでした: %s", file_name)
+        reason = PDF_TEXT_UNREADABLE
+    except Exception:
+        # モデルの読み込み、OpenAI、DBなど、サーバー側の問題
+        logger.exception("[ingest] RAG取り込みに失敗しました: %s", file_name)
+        reason = SERVER_INGEST_FAILED
+
+    # 保存を取り消す（bot_chunk は bot_pdf を消すと一緒に消える）
+    try:
+        supabase.table("bot_pdf").delete().eq("pdf_id", pdf_id).execute()
+        supabase.storage.from_(BOT_PDF_BUCKET).remove([file_path])
+    except Exception:
+        logger.exception("[ingest] 取り込みに失敗したPDFの後片付けに失敗しました: %s", file_name)
+
+    raise ValueError(reason)
+
 
 def _upload_single_pdf(chatbot_id: str, file) -> dict:
     """PDF1件を検証・アップロード・DB登録する。成功情報を返し、失敗時は例外を投げる"""
@@ -96,8 +128,8 @@ def _upload_single_pdf(chatbot_id: str, file) -> dict:
 
     pdf_id = result.data[0]["pdf_id"]
 
-    # RAG用にチャンク化して保存する。失敗してもアップロード自体は成功として扱う
-    ingest_pdf_safely(chatbot_id, pdf_id, file_bytes, file.filename)
+    # RAG用にチャンク化して保存する。失敗したら保存を取り消し、理由つきで failed に入る
+    _ingest_or_rollback(chatbot_id, pdf_id, file_path, file_bytes, file.filename)
 
     return {
         "pdf_id": pdf_id,

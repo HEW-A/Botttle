@@ -181,7 +181,8 @@ def test_upload_pdf_uses_storage_safe_key_for_japanese_filename():
 
     with patch("bot_creation.routes.supabase") as mock_supabase, \
          patch("bot_creation.routes._validate_pdf", return_value=None), \
-         patch("bot_creation.routes._extract_text_from_pdf", return_value="本文"):
+         patch("bot_creation.routes._extract_text_from_pdf", return_value="本文"), \
+         patch("bot_creation.routes.ingest_pdf"):
         mock_result = MagicMock()
         mock_result.data = [{"pdf_id": "pdf-1"}]
         mock_supabase.table.return_value.insert.return_value.execute.return_value = mock_result
