@@ -102,7 +102,6 @@
 
         <ReviewsBotReviewSection
           :chatbot-id="productId"
-          mock-enabled
           @summary="updateReviewSummary"
         />
       </div>
