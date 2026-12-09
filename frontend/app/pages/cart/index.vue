@@ -12,7 +12,17 @@
     <CommonPageContainer v-if="!confirmed">
       <CommonPageHeader title="カート" description="ご注文内容をご確認のうえ、サイト内通貨（BC）でお支払いを確定してください。" />
 
-      <UCard v-if="cartStore.count === 0" :ui="{ body: 'flex flex-col items-center gap-4 p-10 text-center sm:p-10' }">
+      <UCard v-if="cartPending && !cartStore.loaded" :ui="{ body: 'p-10 text-center sm:p-10' }">
+        <p class="text-sm text-slate-500">カートを読み込んでいます...</p>
+      </UCard>
+
+      <!-- 取得に失敗したときは「商品が入っていません」と誤解されないよう、空の表示とは分ける(エラーの内容はトーストで出す) -->
+      <UCard v-else-if="cartError && !cartStore.loaded" :ui="{ body: 'flex flex-col items-center gap-4 p-10 text-center sm:p-10' }">
+        <p class="text-sm text-slate-700">カートを読み込めませんでした。</p>
+        <UButton variant="outline" @click="refreshCart()">再読み込み</UButton>
+      </UCard>
+
+      <UCard v-else-if="cartStore.count === 0" :ui="{ body: 'flex flex-col items-center gap-4 p-10 text-center sm:p-10' }">
         <p class="text-sm text-slate-700">カートに商品が入っていません。</p>
         <UButton to="/main">チャットボットを探す</UButton>
       </UCard>
@@ -25,7 +35,7 @@
             <div class="flex flex-col">
               <div
                 v-for="(item, index) in cartStore.items"
-                :key="item.id"
+                :key="item.chatbot_id"
                 class="flex items-center gap-4 py-4"
                 :class="{ 'border-t border-slate-200': index > 0 }"
               >
@@ -37,15 +47,23 @@
                   </svg>
                 </div>
                 <div class="min-w-0 flex-1">
-                  <NuxtLink :to="`/chatbot/${item.id}`" class="text-base font-bold text-slate-900 hover:text-primary">{{ item.name }}</NuxtLink>
-                  <div class="my-1 text-xs text-slate-500">出品者: {{ item.seller }}</div>
-                  <div class="flex flex-wrap gap-1.5">
-                    <span v-for="tag in item.tags" :key="tag" class="bg-primary-100 px-2.5 py-1 text-xs font-bold text-primary-800">{{ tag }}</span>
+                  <NuxtLink :to="`/chatbot/${item.chatbot_id}`" class="text-base font-bold text-slate-900 hover:text-primary">{{ item.bot_name }}</NuxtLink>
+                  <div class="my-1 text-xs text-slate-500">出品者: {{ item.username || '出品者不明' }}</div>
+                  <div v-if="item.category_name" class="flex flex-wrap gap-1.5">
+                    <span class="bg-primary-100 px-2.5 py-1 text-xs font-bold text-primary-800">{{ item.category_name }}</span>
                   </div>
                 </div>
                 <div class="flex flex-none flex-col items-end gap-1">
-                  <div class="text-base font-bold text-slate-900">{{ formatNumber(item.price) }} BC</div>
-                  <UButton color="error" variant="ghost" size="sm" @click="cartStore.remove(item.id)">削除</UButton>
+                  <div class="text-base font-bold text-slate-900">{{ formatPrice(item.price) }}</div>
+                  <UButton
+                    color="error"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="cartStore.isPending(item.chatbot_id)"
+                    @click="removeItem(item.chatbot_id)"
+                  >
+                    {{ cartStore.isPending(item.chatbot_id) ? '削除中...' : '削除' }}
+                  </UButton>
                 </div>
               </div>
             </div>
@@ -142,10 +160,35 @@ definePageMeta({
 const router = useRouter()
 const cartStore = useCartStore()
 const authStore = useAuthStore()
+const { showError } = useAppToast()
 
 useHead({
   title: 'カート | botttle',
 })
+
+// カート画面を開いたときに、サーバーのカートを取り直す(SSRでも取得する)
+// useAsyncData は undefined を返すと警告が出るため、取得できたことを true で返す
+const {
+  pending: cartPending,
+  error: cartError,
+  refresh: refreshCart,
+} = await useAsyncData('cart', () => cartStore.fetch().then(() => true))
+
+// トーストはクライアントでしか表示されないため、SSRで起きた取得エラーはマウント後に出す
+onMounted(() => {
+  if (cartError.value) showError(cartErrorMessage(cartError.value))
+})
+watch(cartError, (error) => {
+  if (error) showError(cartErrorMessage(error))
+})
+
+async function removeItem(chatbotId) {
+  try {
+    await cartStore.remove(chatbotId)
+  } catch (e) {
+    showError(cartErrorMessage(e))
+  }
+}
 
 // 残高取得・決済APIが未実装のため、モック値で画面を成立させる(バックエンド連携時に置き換え予定)
 const balance = ref(8500)
@@ -165,11 +208,12 @@ function formatNumber(value) {
   return value.toLocaleString()
 }
 
+// 購入APIとの接続は別Issueのため、購入確定はモックのまま(完了画面の表示だけ切り替える)
+// サーバーのカートを消す cartStore.clear() は、実際には購入していないのでここでは呼ばない
 function onConfirm() {
   if (!canConfirm.value) return
   order.value = { number: `CB-${Date.now()}`, count: cartStore.count, total: total.value }
   balance.value = remaining.value
-  cartStore.clear()
   confirmed.value = true
 }
 </script>

@@ -127,9 +127,12 @@
           </div>
           <div class="mb-4 text-3xl font-bold text-slate-900">{{ formatPrice(product.price) }}</div>
           <div class="flex flex-col gap-2.5">
-            <UButton block size="lg" :disabled="!canPurchase" @click="buyNow">今すぐ購入する</UButton>
+            <UButton block size="lg" :disabled="!canPurchase || adding" @click="buyNow">今すぐ購入する</UButton>
             <UButton v-if="inCart && isLoggedIn" block size="lg" variant="outline" to="/cart">カートに追加済み（カートを見る）</UButton>
-            <UButton v-else block size="lg" variant="outline" :disabled="!canPurchase" @click="addToCart">カートに入れる</UButton>
+            <!-- UButton の loading は読み込み中のアイコンを外部(Iconify)から取得するため使わず、文言で送信中を示す -->
+            <UButton v-else block size="lg" variant="outline" :disabled="!canPurchase || adding" @click="addToCart">
+              {{ adding ? 'カートに追加中...' : 'カートに入れる' }}
+            </UButton>
           </div>
           <p v-if="!isLoggedIn" class="mt-2.5 text-center text-xs text-slate-500">
             購入するには<NuxtLink to="/login" class="font-bold text-primary hover:underline">ログイン</NuxtLink>が必要です
@@ -223,27 +226,43 @@ function rechargePoints() {
 
 // 購入は単品でも必ずカートを経由する
 // 未ログイン時・価格未設定の商品は購入・カート追加ボタンを無効化する(カート画面自体もauthミドルウェアで保護)
+// 自分の商品・購入済みかどうかは商品APIが返さないため、画面では判定せず、カートAPIのエラー(400)で知らせる
 const { isLoggedIn } = storeToRefs(useAuthStore())
 const cartStore = useCartStore()
+const { showSuccess, showError } = useAppToast()
 // URLのIDは大文字やハイフン無しでも通るため、カートにはAPIが返した正規化済みのIDで入れ、判定もそれで行う
 const inCart = computed(() => Boolean(product.value) && cartStore.has(product.value.chatbot_id))
+const adding = computed(() => Boolean(product.value) && cartStore.isPending(product.value.chatbot_id))
 const canPurchase = computed(() => isLoggedIn.value && product.value?.price != null)
 
-function addToCart() {
-  if (!canPurchase.value) return
-  const item = product.value
-  cartStore.add({
-    id: item.chatbot_id,
-    name: item.bot_name,
-    seller: sellerName.value,
-    price: item.price,
-    tags: item.category_name ? [item.category_name] : [],
-  })
+// カートに追加し、結果を 'added'(追加できた)・'exists'(すでに入っていた)・'failed'(それ以外のエラー)で返す
+// エラーのトーストはここで出す(401 のときは、store がログイン画面へ移す)
+async function tryAddToCart({ notifyExists }) {
+  try {
+    await cartStore.add(product.value.chatbot_id)
+    return 'added'
+  } catch (e) {
+    const exists = getErrorStatus(e) === 409
+    if (!exists || notifyExists) showError(cartErrorMessage(e))
+    return exists ? 'exists' : 'failed'
+  }
 }
 
-function buyNow() {
-  if (!canPurchase.value) return
-  addToCart()
-  navigateTo('/cart')
+async function addToCart() {
+  if (!canPurchase.value || adding.value) return
+  // 409 のときは store が取り直すので、ボタンは「カートに追加済み」に切り替わる
+  const result = await tryAddToCart({ notifyExists: true })
+  if (result === 'added') showSuccess('カートに追加しました')
+}
+
+async function buyNow() {
+  if (!canPurchase.value || adding.value) return
+  if (inCart.value) {
+    await navigateTo('/cart')
+    return
+  }
+  // すでにカートに入っていた(409)ときは、エラーを出さずにそのままカートへ進む
+  const result = await tryAddToCart({ notifyExists: false })
+  if (result !== 'failed') await navigateTo('/cart')
 }
 </script>
