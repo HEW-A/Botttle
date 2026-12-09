@@ -1,7 +1,7 @@
 <template>
   <CommonPageContainer>
     <!-- 読み込み中 -->
-    <div v-if="loading" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4" role="status" aria-label="作成したボットを読み込んでいます">
+    <div v-if="loading" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4" role="status" aria-label="ボットの一覧を読み込んでいます">
       <div v-for="n in 4" :key="n" class="animate-pulse border border-slate-200 bg-white">
         <div class="aspect-[4/3] bg-slate-200" />
         <div class="flex flex-col gap-2 p-3.5">
@@ -20,7 +20,7 @@
 
     <!-- 本人：出品中と下書きをタブで切り替える -->
     <template v-else-if="data?.is_self">
-      <CommonPageHeader title="作成したボット" description="出品中のボットと、まだ出品していない下書きを管理できます。">
+      <CommonPageHeader title="自分のボット" description="出品中のボットと、まだ出品していない下書きを管理できます。">
         <template #actions>
           <UButton to="/chatbot/creation">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -133,7 +133,7 @@ const loadError = ref('')
 useHead(() => ({
   title: data.value && !data.value.is_self
     ? `${data.value.username}さんが出品中のボット | botttle`
-    : '作成したボット | botttle',
+    : '自分のボット | botttle',
 }))
 
 const split = computed(() => splitCreatedBots(data.value?.bots ?? []))
@@ -194,7 +194,7 @@ async function loadBots() {
       return
     }
     const message = (error as { data?: { error?: string } } | null)?.data?.error
-    loadError.value = message || '作成したボットの読み込みに失敗しました。'
+    loadError.value = message || 'ボットの一覧の読み込みに失敗しました。'
   } finally {
     loading.value = false
   }
