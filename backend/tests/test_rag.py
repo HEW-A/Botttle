@@ -370,6 +370,10 @@ def test_empty_answer_is_an_error(monkeypatch):
         with pytest.raises(llm.LLMError):
             llm.generate_answer("質問", "資料")
 
+def test_system_prompt_asks_for_short_answer():
+    """出力の上限で途中で切れないよう、指示文で回答の長さを伝えていること"""
+    assert f"{config.ANSWER_MAX_CHARS}文字以内" in llm.SYSTEM_PROMPT
+
 
 def test_openai_omits_reasoning_when_empty(monkeypatch):
     monkeypatch.setattr(llm, "LLM_PROVIDER", "openai")
