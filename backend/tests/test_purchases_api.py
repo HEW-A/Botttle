@@ -281,14 +281,13 @@ def _purchase_row(**overrides):
     return row
 
 
-def _get(client, url, rows=(), user=USER, type_rows=({"type_id": 7},), coin_rows=()):
+def _get(client, url, rows=(), user=USER, coin_rows=()):
     """
     ログイン済みで supabase をモックにしてGETし、(レスポンス, 購入のクエリ, db) を返す。
-    支払った金額の問い合わせ用のクエリは db.queries["coin_transaction_type" / "coin_transaction"] に入る。
+    支払った金額の問い合わせ用のクエリは db.queries["coin_transaction"] に入る。
     """
     queries = {
         "purchases": _chain(list(rows)),
-        "coin_transaction_type": _chain(list(type_rows)),
         "coin_transaction": _chain(list(coin_rows)),
     }
     with _login("purchases", user), patch("purchases.routes.supabase") as db:
@@ -331,11 +330,7 @@ def test_list_purchases_returns_history_items(client):
     ]
     response, query, db = _get(client, "/api/purchases", [reviewed, _purchase_row()], coin_rows=coin_rows)
 
-    assert [c.args[0] for c in db.table.call_args_list] == [
-        "purchases",
-        "coin_transaction_type",
-        "coin_transaction",
-    ]
+    assert [c.args[0] for c in db.table.call_args_list] == ["purchases", "coin_transaction"]
     query.select.assert_called_once_with(EXPECTED_HISTORY_COLUMNS)
     # 自分の購入だけを、履歴から非表示にしていないものに絞る。出品中かどうかでは絞らない
     assert query.eq.call_args_list == [call("buyer_id", "buyer01"), call("is_deleted", False)]
@@ -354,6 +349,7 @@ def test_list_purchases_returns_history_items(client):
                 "reviewed_at": "2026-11-22T01:00:00+00:00",
             },
             **PRODUCT_FIELDS,
+            "paid_price": 1000,
         },
         {
             "purchase_id": "p-1",
@@ -361,6 +357,7 @@ def test_list_purchases_returns_history_items(client):
             "payment_method": "coin",
             "review": None,
             **PRODUCT_FIELDS,
+            "paid_price": 1000,
         },
     ]
 
@@ -435,31 +432,33 @@ def test_list_purchases_returns_400_for_invalid_paging(client, query_string):
 
 
 # ============================================================
-# GET /api/purchases: 金額は、購入のとき実際に支払った金額
+# GET /api/purchases: price(現在の価格)と paid_price(支払った金額)
 # ============================================================
 
 
-def test_list_purchases_returns_paid_amount_instead_of_current_price(client):
+def test_list_purchases_returns_paid_price_separately_from_price(client):
     # 購入後に出品者が価格を変えて、現在の価格は1000円。購入のときは800円で買った
     rows = [_purchase_row(purchase_id="p-1", chatbot=_chatbot(price=1000))]
     coin_rows = [{"related_id": "p-1", "amount": -800}]
     response, _, db = _get(client, "/api/purchases", rows, coin_rows=coin_rows)
 
-    assert response.get_json()[0]["price"] == 800
-
-    type_query = db.queries["coin_transaction_type"]
-    type_query.select.assert_called_once_with("type_id")
-    type_query.eq.assert_called_once_with("type_name", "purchase")
-    type_query.limit.assert_called_once_with(1)
+    body = response.get_json()[0]
+    assert body["price"] == 1000
+    assert body["paid_price"] == 800
 
     coin_query = db.queries["coin_transaction"]
-    coin_query.select.assert_called_once_with("related_id, amount")
+    coin_query.select.assert_called_once_with(
+        "related_id, amount, coin_transaction_type!inner(type_name)"
+    )
     # 購入者本人の、購入の種類の記録だけを、この画面の購入のIDで引く
-    assert coin_query.eq.call_args_list == [call("user_id", "buyer01"), call("type_id", 7)]
+    assert coin_query.eq.call_args_list == [
+        call("user_id", "buyer01"),
+        call("coin_transaction_type.type_name", "purchase"),
+    ]
     coin_query.in_.assert_called_once_with("related_id", ["p-1"])
 
 
-def test_list_purchases_matches_paid_amount_by_purchase(client):
+def test_list_purchases_matches_paid_price_by_purchase(client):
     # カート購入のように、同じ日時の購入が複数あっても、購入ごとの金額を対応させる
     rows = [
         _purchase_row(purchase_id="p-2", chatbot=_chatbot(price=500)),
@@ -471,25 +470,19 @@ def test_list_purchases_matches_paid_amount_by_purchase(client):
     ]
     response, _, db = _get(client, "/api/purchases", rows, coin_rows=coin_rows)
 
-    assert [item["price"] for item in response.get_json()] == [450, 300]
+    assert [item["paid_price"] for item in response.get_json()] == [450, 300]
+    assert [item["price"] for item in response.get_json()] == [500, 500]
     db.queries["coin_transaction"].in_.assert_called_once_with("related_id", ["p-2", "p-1"])
 
 
-def test_list_purchases_price_is_null_without_coin_record(client):
-    # コインの記録がない購入は、現在の価格で代用せず null にする
+def test_list_purchases_paid_price_is_null_without_coin_record(client):
+    # コインの記録がない購入は、現在の価格で代用せず null にする。price は現在の価格のまま
     response, _, _ = _get(client, "/api/purchases", [_purchase_row()], coin_rows=[])
 
     assert response.status_code == 200
-    assert response.get_json()[0]["price"] is None
-
-
-def test_list_purchases_price_is_null_without_purchase_type(client):
-    response, _, db = _get(client, "/api/purchases", [_purchase_row()], type_rows=[])
-
-    assert response.status_code == 200
-    assert response.get_json()[0]["price"] is None
-    # 購入の種類が見つからなければ、コインの記録は引かない
-    db.queries["coin_transaction"].execute.assert_not_called()
+    body = response.get_json()[0]
+    assert body["paid_price"] is None
+    assert body["price"] == 1000
 
 
 # ============================================================
@@ -537,6 +530,7 @@ def test_list_purchased_bots_does_not_include_review_or_payment_method(client):
     assert "review" not in body
     assert "payment_method" not in body
     assert "purchase_id" not in body
+    assert "paid_price" not in body
 
 
 def test_list_purchased_bots_uses_logged_in_user_only(client):

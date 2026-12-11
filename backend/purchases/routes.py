@@ -90,27 +90,18 @@ def _paid_amounts(buyer_id, purchase_ids):
     購入ごとに、実際に支払った金額を返す。{purchase_id: 金額}
     購入のとき、DB関数が coin_transaction に「マイナスの金額」の行を、
     related_id = purchase_id で1行ずつ追加している。その符号を反転して使う。
-    purchases と coin_transaction を結合できる外部キーがあるか分からないため、
-    結合(PostgRESTの埋め込み)ではなく、購入のIDの一覧で2回目の問い合わせをしている。
+    related_id は外部キーのない uuid 列なので、purchases と結合できない。
+    そのため、購入のIDの一覧を使って、別の問い合わせで取る。
+    購入の種類は、type_id の外部キーで coin_transaction_type と結合して絞る(問い合わせは1回)。
     """
     if not purchase_ids:
         return {}
 
-    type_response = (
-        supabase.table("coin_transaction_type")
-        .select("type_id")
-        .eq("type_name", PURCHASE_TYPE_NAME)
-        .limit(1)
-        .execute()
-    )
-    if not type_response.data:
-        return {}
-
     response = (
         supabase.table("coin_transaction")
-        .select("related_id, amount")
+        .select("related_id, amount, coin_transaction_type!inner(type_name)")
         .eq("user_id", buyer_id)
-        .eq("type_id", type_response.data[0]["type_id"])
+        .eq("coin_transaction_type.type_name", PURCHASE_TYPE_NAME)
         .in_("related_id", purchase_ids)
         .execute()
     )
@@ -132,10 +123,11 @@ def _to_purchase(row, paid_amounts):
         "purchsed_at": row["purchsed_at"],
         "payment_method": row["payment_method"],
         "review": review,
+        # price は商品一覧と同じ「現在の商品の価格」。
         **_to_product(row["chatbot"]),
-        # 履歴の price は、現在の商品の価格ではなく、購入のとき実際に支払った金額。
+        # paid_price は、購入のとき実際に支払った金額。price とは別の値。
         # コインの記録が見つからない購入は null にする。
-        "price": paid_amounts.get(row["purchase_id"]),
+        "paid_price": paid_amounts.get(row["purchase_id"]),
     }
 
 
@@ -191,7 +183,7 @@ def list_purchases():
     """
     ログイン中のユーザーの購入履歴(購入日時の新しい順)。
     履歴から非表示にした購入(is_deleted = true)は含めない。
-    金額(price)は、購入のとき実際に支払った金額。
+    price は現在の商品の価格、paid_price は購入のとき実際に支払った金額。
     """
     current_user = get_current_user()
     if current_user is None:
