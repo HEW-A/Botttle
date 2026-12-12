@@ -171,7 +171,7 @@ const { isLoggedIn: isLoggedInState, user: authUser } = storeToRefs(authStore)
 const isLoggedIn = computed(() => isLoggedInState.value && !props.forceGuest)
 const myProfilePath = computed(() => (authUser.value ? `/users/${authUser.value.user_id}` : '/login'))
 const myCreatedPath = computed(() => (authUser.value ? '/mypage/bots' : '/login'))
-const myFavoritePath = computed(() => (authUser.value ? `${myProfilePath.value}/favorite` : '/login'))
+const myFavoritePath = computed(() => (authUser.value ? '/mypage/favorites' : '/login'))
 // カートの件数(ログイン時・起動時に plugins/auth.ts と stores/auth.ts で取得し、追加・削除・ログアウトで更新される)
 const { count: cartCount } = storeToRefs(useCartStore())
 // バッジが広がりすぎないよう、100件以上は「99+」にする
