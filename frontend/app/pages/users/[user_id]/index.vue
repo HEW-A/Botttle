@@ -36,7 +36,7 @@
 
     <section class="grid grid-cols-1 gap-4 sm:grid-cols-2" :class="{ 'lg:grid-cols-3': profile.is_self }">
       <NuxtLink :to="`/users/${profile.user_id}/created`" class="flex flex-col gap-2 border border-slate-200 bg-white p-5 transition-colors hover:border-primary">
-        <span class="text-sm font-bold text-slate-900">作成品・出品中</span>
+        <span class="text-sm font-bold text-slate-900">{{ profile.is_self ? '自分のボット' : '出品中のボット' }}</span>
         <span class="text-xs text-slate-500">出品中 {{ profile.stats.listed_count }}件</span>
       </NuxtLink>
       <NuxtLink :to="`/users/${profile.user_id}/sales-history`" class="flex flex-col gap-2 border border-slate-200 bg-white p-5 transition-colors hover:border-primary">
