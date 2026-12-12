@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock, call, patch
+from urllib.parse import quote
 
 import pytest
 
@@ -64,62 +65,98 @@ def _get(client, url, rows=()):
 
 
 # ============================================================
-# 一覧
+# 一覧・検索(どちらも list_products 関数を呼ぶ)
 # ============================================================
 
 
-def test_list_products_returns_flat_items(client):
-    response, query, db = _get(client, "/api/products", [_db_row(auth_email="secret@example.com")])
+def _rpc_row(**overrides):
+    row = {
+        "chatbot_id": CHATBOT_ID,
+        "bot_name": "プログラミング先生",
+        "price": 500,
+        "description": "やさしく教えます",
+        "thumbnail_url": None,
+        "category_id": 3,
+        "username": "taro",
+        "category_name": "学習・教育型",
+        "purchase_count": 12,
+        "review_count": 4,
+        "rating_avg": 4.3,
+    }
+    row.update(overrides)
+    return row
 
-    db.table.assert_called_once_with("chatbot")
-    query.select.assert_called_once_with(EXPECTED_COLUMNS)
-    assert query.eq.call_args_list == BASE_FILTERS
-    query.or_.assert_not_called()
-    assert query.order.call_args_list == [
-        call("create_at", desc=True),
-        call("chatbot_id", desc=True),
-    ]
-    query.range.assert_called_once_with(0, 19)
+
+def _list(client, url=None, rows=(), **kwargs):
+    """list_products をモックにしてGETし、(レスポンス, rpc に渡した引数 or None, db) を返す"""
+    with patch("products.routes.supabase") as db:
+        db.rpc.return_value.execute.return_value = _db_result(list(rows))
+        response = client.get(url or "/api/products", **kwargs)
+    args = db.rpc.call_args.args[1] if db.rpc.called else None
+    return response, args, db
+
+
+DEFAULT_ARGS = {
+    "p_query": "",
+    "p_terms": [],
+    "p_category_id": None,
+    "p_min_price": None,
+    "p_max_price": None,
+    "p_sort": "new",
+    "p_limit": 20,
+    "p_offset": 0,
+}
+
+
+def test_list_products_calls_rpc_and_returns_flat_items(client):
+    response, _, db = _list(client, rows=[_rpc_row(auth_email="secret@example.com")])
+
+    db.rpc.assert_called_once_with("list_products", DEFAULT_ARGS)
+    db.table.assert_not_called()
 
     assert response.status_code == 200
     assert response.get_json() == [
         {
             "chatbot_id": CHATBOT_ID,
-            "bot_name": "テストボット",
-            "price": 1000,
-            "description": "説明文",
+            "bot_name": "プログラミング先生",
+            "price": 500,
+            "description": "やさしく教えます",
             "thumbnail_url": None,
             "category_id": 3,
             "username": "taro",
             "category_name": "学習・教育型",
+            "purchase_count": 12,
+            "review_count": 4,
+            "rating_avg": 4.3,
         }
     ]
 
 
-def test_list_products_handles_missing_user_and_category(client):
-    row = _db_row(users=None, category=None, category_id=None)
-    response, _, _ = _get(client, "/api/products", [row])
+def test_list_products_returns_null_rating_when_no_reviews(client):
+    row = _rpc_row(review_count=0, rating_avg=None, username=None, category_id=None, category_name=None)
+    response, _, _ = _list(client, rows=[row])
 
-    assert response.status_code == 200
-    body = response.get_json()
-    assert body[0]["username"] is None
-    assert body[0]["category_id"] is None
-    assert body[0]["category_name"] is None
+    body = response.get_json()[0]
+    assert body["rating_avg"] is None
+    assert body["review_count"] == 0
+    assert body["username"] is None
+    assert body["category_name"] is None
 
 
-def test_list_products_passes_limit_and_offset_to_range(client):
-    response, query, _ = _get(client, "/api/products?limit=5&offset=10")
+def test_list_products_passes_limit_and_offset(client):
+    response, args, _ = _list(client, "/api/products?limit=5&offset=10")
 
-    query.range.assert_called_once_with(10, 14)
+    assert args["p_limit"] == 5
+    assert args["p_offset"] == 10
     assert response.status_code == 200
     assert response.get_json() == []
 
 
 @pytest.mark.parametrize("query_string", ["limit=0", "limit=101", "limit=abc", "offset=-1", "offset=abc"])
 def test_list_products_returns_400_for_invalid_paging(client, query_string):
-    response, _, db = _get(client, f"/api/products?{query_string}")
+    response, _, db = _list(client, f"/api/products?{query_string}")
 
-    db.table.assert_not_called()
+    db.rpc.assert_not_called()
     assert response.status_code == 400
     assert "limit" in response.get_json()["error"]
 
@@ -142,28 +179,19 @@ def test_list_products_returns_400_for_invalid_paging(client, query_string):
     ],
 )
 def test_list_products_filters_by_category(client, raw, expected):
-    response, query, _ = _get(client, f"/api/products?category_id={raw}", [_db_row()])
+    response, args, _ = _list(client, f"/api/products?category_id={raw}")
 
-    assert query.eq.call_args_list == BASE_FILTERS + [call("category_id", expected)]
+    assert args["p_category_id"] == expected
     assert response.status_code == 200
 
 
 @pytest.mark.parametrize("raw", ["", "%20", "%20%20%20"])
 def test_list_products_skips_category_filter_for_empty_value(client, raw):
     # 空・半角スペースだけ(何個でも)は「指定なし」として扱う
-    response, query, db = _get(client, f"/api/products?category_id={raw}", [_db_row()])
+    response, args, _ = _list(client, f"/api/products?category_id={raw}")
 
-    db.table.assert_called_once_with("chatbot")
-    assert query.eq.call_args_list == BASE_FILTERS
+    assert args["p_category_id"] is None
     assert response.status_code == 200
-    assert len(response.get_json()) == 1
-
-
-def test_list_products_returns_empty_for_unknown_category(client):
-    response, _, _ = _get(client, "/api/products?category_id=999")
-
-    assert response.status_code == 200
-    assert response.get_json() == []
 
 
 @pytest.mark.parametrize(
@@ -185,19 +213,211 @@ def test_list_products_returns_empty_for_unknown_category(client):
     ],
 )
 def test_list_products_returns_400_for_invalid_category(client, raw):
-    response, _, db = _get(client, f"/api/products?category_id={raw}")
+    response, _, db = _list(client, f"/api/products?category_id={raw}")
 
-    db.table.assert_not_called()
+    db.rpc.assert_not_called()
     assert response.status_code == 400
     assert response.get_json()["error"] == CATEGORY_ID_ERROR
 
 
-def test_list_products_combines_category_and_paging(client):
-    response, query, _ = _get(client, "/api/products?category_id=2&limit=5&offset=5")
+# ============================================================
+# 一覧: 価格の絞り込み
+# ============================================================
 
-    assert query.eq.call_args_list == BASE_FILTERS + [call("category_id", 2)]
-    query.range.assert_called_once_with(5, 9)
+
+@pytest.mark.parametrize(
+    "query_string, expected_min, expected_max",
+    [
+        ("min_price=100", 100, None),
+        ("max_price=500", None, 500),
+        ("min_price=100&max_price=500", 100, 500),
+        ("min_price=0&max_price=0", 0, 0),
+        ("min_price=300&max_price=300", 300, 300),
+        ("min_price=0100", 100, None),
+        ("max_price=2147483647", None, 2147483647),
+        # 空は指定なし
+        ("min_price=&max_price=", None, None),
+    ],
+)
+def test_list_products_filters_by_price(client, query_string, expected_min, expected_max):
+    response, args, _ = _list(client, f"/api/products?{query_string}")
+
+    assert args["p_min_price"] == expected_min
+    assert args["p_max_price"] == expected_max
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "query_string",
+    [
+        "min_price=abc",
+        "min_price=-1",
+        "min_price=1.5",
+        "min_price=%2B1",
+        "min_price=%201",
+        "min_price=１００",
+        "max_price=2147483648",
+        "max_price=1%20",
+    ],
+)
+def test_list_products_returns_400_for_invalid_price(client, query_string):
+    response, _, db = _list(client, f"/api/products?{query_string}")
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "min_price・max_price は0〜2147483647の整数で指定してください"
+
+
+def test_list_products_returns_400_when_min_price_exceeds_max_price(client):
+    response, _, db = _list(client, "/api/products?min_price=501&max_price=500")
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "min_price は max_price 以下で指定してください"
+
+
+# ============================================================
+# 一覧: 並び替え
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "sort",
+    ["new", "relevance", "popular", "purchases", "rating", "reviews", "price_asc", "price_desc"],
+)
+def test_list_products_passes_sort(client, sort):
+    response, args, _ = _list(client, f"/api/products?sort={sort}")
+
+    assert args["p_sort"] == sort
+    assert response.status_code == 200
+
+
+def test_list_products_defaults_to_new_without_keyword(client):
+    _, args, _ = _list(client, "/api/products?sort=")
+
+    assert args["p_sort"] == "new"
+
+
+def test_list_products_defaults_to_relevance_with_keyword(client):
+    _, args, _ = _list(client, "/api/products?q=bot")
+
+    assert args["p_sort"] == "relevance"
+
+
+def test_list_products_keeps_sort_with_keyword(client):
+    _, args, _ = _list(client, "/api/products?q=bot&sort=price_asc")
+
+    assert args["p_sort"] == "price_asc"
+
+
+@pytest.mark.parametrize("sort", ["abc", "NEW", "price", "%20new"])
+def test_list_products_returns_400_for_invalid_sort(client, sort):
+    response, _, db = _list(client, f"/api/products?sort={sort}")
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert response.get_json()["error"].startswith("sort は new, relevance,")
+
+
+def test_list_products_combines_all_conditions(client):
+    _, args, _ = _list(
+        client,
+        "/api/products",
+        query_string={
+            "q": "bot",
+            "category_id": "2",
+            "min_price": "100",
+            "max_price": "900",
+            "sort": "rating",
+            "limit": "5",
+            "offset": "5",
+        },
+    )
+
+    assert args == {
+        "p_query": "bot",
+        "p_terms": ["bot"],
+        "p_category_id": 2,
+        "p_min_price": 100,
+        "p_max_price": 900,
+        "p_sort": "rating",
+        "p_limit": 5,
+        "p_offset": 5,
+    }
+
+
+# ============================================================
+# 一覧: キーワード検索(q)
+# ============================================================
+
+
+def test_search_splits_terms_by_half_and_full_width_spaces(client):
+    response, args, _ = _list(client, query_string={"q": "  プログラミング　簡単  Python "})
+
+    assert args["p_query"] == "プログラミング　簡単  Python"
+    assert args["p_terms"] == ["プログラミング", "簡単", "Python"]
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def test_search_removes_duplicate_terms_ignoring_case(client):
+    _, args, _ = _list(client, query_string={"q": "Python python 入門 PYTHON"})
+
+    assert args["p_terms"] == ["Python", "入門"]
+
+
+def test_search_passes_special_characters_as_is(client):
+    _, args, _ = _list(client, query_string={"q": "100% a_b (x,y)"})
+
+    assert args["p_terms"] == ["100%", "a_b", "(x,y)"]
+
+
+@pytest.mark.parametrize("q", ["", "   ", "　"])
+def test_search_with_blank_query_returns_normal_list(client, q):
+    response, args, _ = _list(client, f"/api/products?q={quote(q)}", [_rpc_row()])
+
+    assert args == DEFAULT_ARGS
+    assert response.status_code == 200
+    assert len(response.get_json()) == 1
+
+
+def test_search_returns_400_for_too_long_query(client):
+    response, _, db = _list(client, query_string={"q": "あ" * 101})
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "検索キーワードは100文字以内で指定してください"
+
+
+def test_search_accepts_query_of_max_length(client):
+    response, _, _ = _list(client, query_string={"q": "あ" * 100})
+
+    assert response.status_code == 200
+
+
+def test_search_returns_400_for_too_many_terms(client):
+    q = " ".join(f"w{i}" for i in range(11))
+    response, _, db = _list(client, query_string={"q": q})
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "検索キーワードは10語以内で指定してください"
+
+
+def test_search_checks_paging_before_query(client):
+    response, _, db = _list(client, "/api/products?q=bot&limit=0")
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert "limit" in response.get_json()["error"]
+
+
+def test_search_checks_category_before_query(client):
+    response, _, db = _list(client, "/api/products?q=bot&category_id=abc")
+
+    db.rpc.assert_not_called()
+    assert response.status_code == 400
+    assert response.get_json()["error"] == CATEGORY_ID_ERROR
 
 
 # ============================================================
@@ -247,3 +467,12 @@ def test_get_product_normalizes_chatbot_id(client, raw_id):
 
     assert query.eq.call_args_list[-1] == call("chatbot_id", CHATBOT_ID)
     assert response.status_code == 200
+
+
+def test_get_product_does_not_return_stats(client):
+    # 集計の項目は一覧・検索だけで返す
+    response, _, _ = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()])
+
+    body = response.get_json()
+    for field in ("purchase_count", "review_count", "rating_avg"):
+        assert field not in body
