@@ -146,7 +146,7 @@
             <p class="text-base font-bold text-slate-900">{{ authUser?.username }}</p>
           </div>
 
-          <UButton :to="myProfilePath" variant="outline" block @click="accountModalOpen = false">マイページ</UButton>
+          <UButton :to="myPagePath" variant="outline" block @click="accountModalOpen = false">マイページ</UButton>
           <UButton block :disabled="logoutLoading" @click="handleLogout">
             {{ logoutLoading ? 'ログアウト中...' : 'ログアウト' }}
           </UButton>
@@ -169,7 +169,7 @@ const props = withDefaults(
 const authStore = useAuthStore()
 const { isLoggedIn: isLoggedInState, user: authUser } = storeToRefs(authStore)
 const isLoggedIn = computed(() => isLoggedInState.value && !props.forceGuest)
-const myProfilePath = computed(() => (authUser.value ? `/users/${authUser.value.user_id}` : '/login'))
+const myPagePath = computed(() => (authUser.value ? '/mypage' : '/login'))
 const myCreatedPath = computed(() => (authUser.value ? '/mypage/bots' : '/login'))
 const myFavoritePath = computed(() => (authUser.value ? '/mypage/favorites' : '/login'))
 // カートの件数(ログイン時・起動時に plugins/auth.ts と stores/auth.ts で取得し、追加・削除・ログアウトで更新される)
