@@ -1,8 +1,29 @@
+<!--
+  自分のボット(/mypage/bots)。出品中と下書きをタブで切り替える。
+  一覧は親(pages/mypage.vue)が読み込み、メニューの下書きの件数と共有している。
+-->
 <template>
-  <CommonPageContainer>
+  <div>
+    <CommonPageHeader title="自分のボット" description="出品中のボットと、まだ出品していない下書きを管理できます。">
+      <template #actions>
+        <UButton to="/chatbot/creation">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          新しくボットを作る
+        </UButton>
+      </template>
+    </CommonPageHeader>
+
+    <!-- 取得失敗 -->
+    <UCard v-if="loadError && !bots" :ui="{ body: 'flex flex-col items-center gap-4 px-8 py-16 text-center sm:px-8 sm:py-16' }">
+      <p class="text-sm text-red-600" role="alert">{{ loadError }}</p>
+      <UButton variant="outline" @click="load">再読み込み</UButton>
+    </UCard>
+
     <!-- 読み込み中 -->
-    <div v-if="loading" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4" role="status" aria-label="ボットの一覧を読み込んでいます">
-      <div v-for="n in 4" :key="n" class="animate-pulse border border-slate-200 bg-white">
+    <div v-else-if="!bots" class="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="ボットの一覧を読み込んでいます">
+      <div v-for="n in 3" :key="n" class="animate-pulse border border-slate-200 bg-white">
         <div class="aspect-[4/3] bg-slate-200" />
         <div class="flex flex-col gap-2 p-3.5">
           <div class="h-5 w-20 bg-slate-100" />
@@ -12,37 +33,19 @@
       </div>
     </div>
 
-    <!-- 取得失敗 -->
-    <UCard v-else-if="loadError" :ui="{ body: 'flex flex-col items-center gap-4 px-8 py-16 text-center sm:px-8 sm:py-16' }">
-      <p class="text-sm text-red-600" role="alert">{{ loadError }}</p>
-      <UButton variant="outline" @click="loadBots">再読み込み</UButton>
-    </UCard>
-
-    <!-- 本人：出品中と下書きをタブで切り替える -->
-    <template v-else-if="data?.is_self">
-      <CommonPageHeader title="自分のボット" description="出品中のボットと、まだ出品していない下書きを管理できます。">
-        <template #actions>
-          <UButton to="/chatbot/creation">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14"></path>
-            </svg>
-            新しくボットを作る
-          </UButton>
-        </template>
-      </CommonPageHeader>
-
+    <template v-else>
       <div class="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-slate-200">
         <!-- 見た目はログイン画面のタブと揃えている -->
         <div role="tablist" aria-label="ボットの状態" class="flex" @keydown="handleTabKeydown">
           <button
             v-for="tab in tabs"
-            :id="`created-tab-${tab.key}`"
+            :id="`mybots-tab-${tab.key}`"
             :key="tab.key"
             :ref="(el) => setTabRef(tab.key, el)"
             type="button"
             role="tab"
             :aria-selected="activeTab === tab.key"
-            aria-controls="created-tabpanel"
+            aria-controls="mybots-tabpanel"
             :tabindex="activeTab === tab.key ? 0 : -1"
             class="-mb-px flex items-center gap-2 border-b-2 px-5 py-3 text-sm font-bold tracking-wide transition-colors"
             :class="activeTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-slate-500 hover:text-slate-700'"
@@ -58,8 +61,8 @@
         <span class="pb-3 text-xs text-slate-500">更新が新しい順</span>
       </div>
 
-      <div id="created-tabpanel" role="tabpanel" :aria-labelledby="`created-tab-${activeTab}`">
-        <div v-if="activeBots.length > 0" class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      <div id="mybots-tabpanel" role="tabpanel" :aria-labelledby="`mybots-tab-${activeTab}`">
+        <div v-if="activeBots.length > 0" class="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           <ProductCreatedBotCard v-for="bot in activeBots" :key="bot.chatbot_id" :bot="bot" />
         </div>
 
@@ -93,50 +96,19 @@
         </UCard>
       </div>
     </template>
-
-    <!-- 他の人：出品中のボットだけを商品カードで並べる -->
-    <template v-else-if="data">
-      <CommonPageHeader
-        :title="`${data.username}さんが出品中のボット`"
-        :description="listed.length > 0 ? `${listed.length}件のボットを出品しています。` : undefined"
-      >
-        <template #actions>
-          <UButton variant="outline" :to="`/users/${userIdParam}`">プロフィールへ戻る</UButton>
-        </template>
-      </CommonPageHeader>
-
-      <ProductCardGrid :products="publicProducts" status="success" empty-text="出品中のボットはありません。" />
-    </template>
-  </CommonPageContainer>
+  </div>
 </template>
 
 <script setup lang="ts">
 import type { ComponentPublicInstance } from 'vue'
-import type { CreatedBotsResponse, CreatedBotsTab } from '../../../../../types/createdBot'
+import type { CreatedBotsTab } from '../../../types/createdBot'
 
-const USER_ID_FORMAT_RE = /^[A-Za-z0-9][A-Za-z0-9_]{2,19}$/
+useHead({ title: '自分のボット | botttle' })
 
 const route = useRoute()
 const router = useRouter()
-const config = useRuntimeConfig()
 
-const userIdParam = computed(() => String(route.params.user_id))
-
-if (!USER_ID_FORMAT_RE.test(userIdParam.value)) {
-  throw createError({ statusCode: 404, statusMessage: 'ユーザーが見つかりません' })
-}
-
-const data = ref<CreatedBotsResponse | null>(null)
-const loading = ref(true)
-const loadError = ref('')
-
-useHead(() => ({
-  title: data.value && !data.value.is_self
-    ? `${data.value.username}さんが出品中のボット | botttle`
-    : '自分のボット | botttle',
-}))
-
-const split = computed(() => splitCreatedBots(data.value?.bots ?? []))
+const { bots, loadError, load, split } = useMyBots()
 const listed = computed(() => split.value.listed)
 const drafts = computed(() => split.value.drafts)
 
@@ -150,8 +122,6 @@ const tabs = computed(() => [
   { key: 'listed' as const, label: '出品中', count: listed.value.length },
   { key: 'draft' as const, label: '下書き', count: drafts.value.length },
 ])
-
-const publicProducts = computed(() => listed.value.map((bot) => createdBotToProduct(bot, data.value?.username ?? '')))
 
 const tabRefs: Partial<Record<CreatedBotsTab, HTMLElement>> = {}
 
@@ -172,41 +142,4 @@ function handleTabKeydown(event: KeyboardEvent) {
   selectTab(next)
   tabRefs[next]?.focus()
 }
-
-function statusCodeOf(error: unknown): number | undefined {
-  const e = error as { statusCode?: number; status?: number } | null
-  return e?.statusCode ?? e?.status
-}
-
-async function loadBots() {
-  loading.value = true
-  loadError.value = ''
-  data.value = null
-  try {
-    // 本人かどうかは Cookie のログイン情報で判定されるため、ブラウザ側で取得する
-    data.value = await $fetch<CreatedBotsResponse>(`/api/users/${userIdParam.value}/bots`, {
-      baseURL: config.public.apiBase,
-      credentials: 'include',
-    })
-  } catch (error) {
-    if (statusCodeOf(error) === 404) {
-      showError({ statusCode: 404, statusMessage: 'ユーザーが見つかりません' })
-      return
-    }
-    const message = (error as { data?: { error?: string } } | null)?.data?.error
-    loadError.value = message || 'ボットの一覧の読み込みに失敗しました。'
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(loadBots)
-
-watch(userIdParam, (value) => {
-  if (!USER_ID_FORMAT_RE.test(value)) {
-    showError({ statusCode: 404, statusMessage: 'ユーザーが見つかりません' })
-    return
-  }
-  loadBots()
-})
 </script>

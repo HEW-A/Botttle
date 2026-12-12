@@ -47,14 +47,23 @@
               <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3z"></path>
             </svg>
           </UButton>
-          <UButton
-            variant="soft"
-            aria-label="アカウント"
-            class="size-10 justify-center rounded-full bg-primary-100 px-0 text-primary-700 hover:bg-primary-200"
-            @click="accountModalOpen = true"
+          <UDropdownMenu
+            :items="accountMenuItems"
+            :content="{ align: 'end', sideOffset: 8 }"
+            :ui="{
+              content: 'min-w-56 rounded-none shadow-md ring-slate-200',
+              group: 'p-0',
+              item: 'min-h-12 items-center px-5 py-0 text-sm text-slate-700 before:hidden data-highlighted:bg-slate-50 data-highlighted:text-primary',
+            }"
           >
-            {{ userInitial }}
-          </UButton>
+            <UButton
+              variant="soft"
+              aria-label="アカウント"
+              class="size-10 justify-center rounded-full bg-primary-100 px-0 text-primary-700 hover:bg-primary-200"
+            >
+              {{ userInitial }}
+            </UButton>
+          </UDropdownMenu>
         </template>
         <template v-else>
           <UButton to="/login" variant="ghost">ログイン</UButton>
@@ -110,9 +119,11 @@
         <NuxtLink to="/cart" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">
           カート<span v-if="cartCount > 0">（{{ cartCount }}）</span>
         </NuxtLink>
+        <NuxtLink to="/mypage/sales" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">売上・出品履歴</NuxtLink>
+        <NuxtLink to="/mypage/purchases" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">購入履歴</NuxtLink>
         <NuxtLink :to="myFavoritePath" class="px-1 py-2 text-sm text-slate-700" @click="closeMobileMenu">お気に入り</NuxtLink>
-        <button type="button" class="px-1 py-2 text-left text-sm text-slate-700" @click="openAccountModal">
-          マイページ
+        <button type="button" class="px-1 py-2 text-left text-sm text-slate-500" @click="openLogoutConfirm">
+          ログアウト
         </button>
       </template>
       <div v-else class="flex gap-2 p-1">
@@ -121,42 +132,13 @@
       </div>
     </div>
 
-    <!-- アカウント -->
-    <UModal v-model:open="accountModalOpen" title="アカウント" :ui="{ content: 'sm:max-w-xs' }">
-      <template #content>
-        <div class="relative flex flex-col gap-5 px-8 py-9">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            square
-            aria-label="閉じる"
-            class="absolute top-3 right-3"
-            @click="accountModalOpen = false"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          </UButton>
-
-          <div class="flex flex-col items-center gap-2 text-center">
-            <div class="flex size-14 items-center justify-center rounded-full bg-primary-100 text-lg font-bold text-primary-700" aria-hidden="true">
-              {{ userInitial }}
-            </div>
-            <p class="text-base font-bold text-slate-900">{{ authUser?.username }}</p>
-          </div>
-
-          <UButton :to="myProfilePath" variant="outline" block @click="accountModalOpen = false">マイページ</UButton>
-          <UButton block :disabled="logoutLoading" @click="handleLogout">
-            {{ logoutLoading ? 'ログアウト中...' : 'ログアウト' }}
-          </UButton>
-        </div>
-      </template>
-    </UModal>
+    <CommonLogoutConfirmModal v-model:open="logoutConfirmOpen" />
   </header>
 </template>
 
 <script setup lang="ts">
+import type { DropdownMenuItem } from '@nuxt/ui'
+
 const props = withDefaults(
   defineProps<{ forceGuest?: boolean; hideSearch?: boolean; hideRanking?: boolean }>(),
   {
@@ -169,9 +151,8 @@ const props = withDefaults(
 const authStore = useAuthStore()
 const { isLoggedIn: isLoggedInState, user: authUser } = storeToRefs(authStore)
 const isLoggedIn = computed(() => isLoggedInState.value && !props.forceGuest)
-const myProfilePath = computed(() => (authUser.value ? `/users/${authUser.value.user_id}` : '/login'))
-const myCreatedPath = computed(() => (authUser.value ? `${myProfilePath.value}/created` : '/login'))
-const myFavoritePath = computed(() => (authUser.value ? `${myProfilePath.value}/favorite` : '/login'))
+const myCreatedPath = computed(() => (authUser.value ? '/mypage/bots' : '/login'))
+const myFavoritePath = computed(() => (authUser.value ? '/mypage/favorites' : '/login'))
 // カートの件数(ログイン時・起動時に plugins/auth.ts と stores/auth.ts で取得し、追加・削除・ログアウトで更新される)
 const { count: cartCount } = storeToRefs(useCartStore())
 // バッジが広がりすぎないよう、100件以上は「99+」にする
@@ -180,25 +161,23 @@ const cartLabel = computed(() => (cartCount.value > 0 ? `カート（${cartCount
 // アカウントのボタンに出す文字(ユーザー名の頭文字)
 const userInitial = computed(() => (authUser.value?.username || '?').trim().charAt(0).toUpperCase())
 
-const router = useRouter()
-const accountModalOpen = ref(false)
-const logoutLoading = ref(false)
+// ログアウトは確認のモーダルを挟む(押し間違えてログアウトしないように)
+const logoutConfirmOpen = ref(false)
 
-function openAccountModal() {
+function openLogoutConfirm() {
   closeMobileMenu()
-  accountModalOpen.value = true
+  logoutConfirmOpen.value = true
 }
 
-async function handleLogout() {
-  logoutLoading.value = true
-  try {
-    await authStore.logout()
-  } finally {
-    logoutLoading.value = false
-    accountModalOpen.value = false
-    router.push('/')
-  }
-}
+// アカウントのボタンから開くメニュー。
+// 「自分のボット」「お気に入り」はヘッダーに常に出ているので入れない。グループの間には区切り線が入る
+const accountMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    { label: '売上・出品履歴', to: '/mypage/sales' },
+    { label: '購入履歴', to: '/mypage/purchases' },
+  ],
+  [{ label: 'ログアウト', class: 'text-slate-500', onSelect: openLogoutConfirm }],
+])
 
 const mobileMenuOpen = ref(false)
 const route = useRoute()

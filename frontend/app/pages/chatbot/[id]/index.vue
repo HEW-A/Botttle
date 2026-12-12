@@ -100,7 +100,10 @@
           </UCard>
         </div>
 
+        <!-- 購入履歴の「レビューを書く」から #reviews で移動してくる。scroll-mt はヘッダー(高さ 64px)の分 -->
         <ReviewsBotReviewSection
+          id="reviews"
+          class="scroll-mt-20"
           :chatbot-id="productId"
           @summary="updateReviewSummary"
         />
