@@ -160,7 +160,8 @@ def test_upload_single_pdf_success():
 
     with patch("bot_creation.routes._validate_pdf", return_value=None), \
          patch("bot_creation.routes._extract_text_from_pdf", return_value="抽出されたテキスト"), \
-         patch("bot_creation.routes.supabase") as mock_supabase:
+          patch("bot_creation.routes.supabase") as mock_supabase, \
+         patch("bot_creation.routes.ingest_pdf") as mock_ingest:
 
         mock_supabase.storage.from_.return_value.upload.return_value = None
 
@@ -170,8 +171,42 @@ def test_upload_single_pdf_success():
 
         result = _upload_single_pdf("chatbot-uuid-1", file)
 
+    mock_ingest.assert_called_once_with("chatbot-uuid-1", "pdf-uuid-123", b"dummy content", "manual.pdf")
     assert result == {"pdf_id": "pdf-uuid-123", "file_name": "manual.pdf"}
 
+@pytest.mark.parametrize("error, expected_reason", [
+    (ValueError("資料からテキストを取り出せませんでした"), "文字を選択できるPDF"),
+    (RuntimeError("OpenAIの残高切れ"), "時間をおいてもう一度お試しください"),
+])
+def test_upload_single_pdf_rolls_back_when_rag_ingest_fails(error, expected_reason):
+    """RAGに取り込めなかったら保存を取り消し、ユーザーがすべきことを理由に入れること。"""
+    file = FakeFile("scan.pdf")
+
+    with patch("bot_creation.routes._validate_pdf", return_value=None), \
+         patch("bot_creation.routes._extract_text_from_pdf", return_value=""), \
+         patch("bot_creation.routes.supabase") as mock_supabase, \
+         patch("bot_creation.routes.ingest_pdf", side_effect=error):
+
+        mock_insert_result = MagicMock()
+        mock_insert_result.data = [{"pdf_id": "pdf-uuid-9"}]
+        mock_supabase.table.return_value.insert.return_value.execute.return_value = mock_insert_result
+
+        with pytest.raises(ValueError, match=expected_reason):
+            _upload_single_pdf("chatbot-uuid-1", file)
+
+    # bot_pdf の行と Storage のファイルを消している
+    mock_supabase.table.return_value.delete.return_value.eq.assert_called_once_with("pdf_id", "pdf-uuid-9")
+    upload_path = mock_supabase.storage.from_.return_value.upload.call_args.args[0]
+    mock_supabase.storage.from_.return_value.remove.assert_called_once_with([upload_path])
+
+def test_ingest_pdf_treats_rag_import_error_as_server_problem():
+    """rag を読み込めないときは、PDFの中身の問題（ValueError）ではなくサーバーの問題として扱うこと。"""
+    from bot_creation import routes
+
+    # rag.service を None にすると、読み込もうとしたときにエラーになる
+    with patch.dict("sys.modules", {"rag.service": None}):
+        with pytest.raises(RuntimeError, match="RAGを読み込めませんでした"):
+            routes.ingest_pdf("bot-1", "pdf-1", b"x", "a.pdf")
 
 def test_upload_single_pdf_raises_when_validation_fails():
     file = FakeFile("image.png")
