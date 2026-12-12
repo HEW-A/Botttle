@@ -77,7 +77,9 @@
                 <input type="radio" name="pay" checked class="size-4 accent-primary" />
                 保有BCで支払う
               </span>
-              <span class="border border-primary px-2.5 py-1 text-xs font-bold text-primary">残高 {{ formatNumber(balance) }} BC</span>
+              <span class="border border-primary px-2.5 py-1 text-xs font-bold text-primary">
+                {{ balancePending ? '残高を確認中...' : `残高 ${formatNumber(balance)} BC` }}
+              </span>
             </label>
             <label class="flex cursor-not-allowed items-center justify-between gap-3 py-3 opacity-50">
               <span class="flex items-center gap-2 text-sm text-slate-900">
@@ -119,11 +121,15 @@
             <div class="border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
               残高が不足しています。チャージしてから購入を確定してください。
             </div>
-            <UButton block variant="outline">BCをチャージする</UButton>
+            <UButton block variant="outline" disabled>BCチャージは準備中です</UButton>
           </template>
 
+          <div v-if="balanceError" class="border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            残高を取得できませんでした。再読み込みしてください。
+          </div>
+
           <UButton block size="lg" class="mt-1" :disabled="!canConfirm" @click="onConfirm">
-            {{ formatNumber(total) }} BCを支払って購入を確定する
+            {{ purchasing ? '購入処理中...' : `${formatNumber(total)} BCを支払って購入を確定する` }}
           </UButton>
           <UButton block variant="ghost" @click="router.back()">買い物を続ける</UButton>
 
@@ -140,7 +146,6 @@
           </svg>
         </div>
         <h1 class="text-2xl font-bold text-slate-900">お支払いが完了しました</h1>
-        <p class="text-sm text-slate-500">注文番号 {{ order.number }}</p>
         <div class="h-px w-full bg-slate-200"></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">購入点数</span><span class="text-slate-900">{{ order.count }}点</span></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">お支払い金額</span><span class="font-bold text-slate-900">{{ formatNumber(order.total) }} BC</span></div>
@@ -152,7 +157,9 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { CartPurchaseResponse, CoinBalanceResponse } from '../../../types/purchase'
+
 definePageMeta({
   middleware: 'auth',
 })
@@ -161,6 +168,8 @@ const router = useRouter()
 const cartStore = useCartStore()
 const authStore = useAuthStore()
 const { showError } = useAppToast()
+const apiBase = useRuntimeConfig().public.apiBase
+const requestHeaders = useRequestHeaders(['cookie'])
 
 useHead({
   title: 'カート | botttle',
@@ -182,7 +191,7 @@ watch(cartError, (error) => {
   if (error) showError(cartErrorMessage(error))
 })
 
-async function removeItem(chatbotId) {
+async function removeItem(chatbotId: string) {
   try {
     await cartStore.remove(chatbotId)
   } catch (e) {
@@ -190,30 +199,69 @@ async function removeItem(chatbotId) {
   }
 }
 
-// 残高取得・決済APIが未実装のため、モック値で画面を成立させる(バックエンド連携時に置き換え予定)
-const balance = ref(8500)
+// SSR時もログインCookieをバックエンドへ転送して、実際のBC残高を取得する
+const {
+  data: balanceResponse,
+  pending: balancePending,
+  error: balanceError,
+  refresh: refreshBalance,
+} = await useAsyncData('coin-balance', () =>
+  $fetch<CoinBalanceResponse>('/api/coins/balance', {
+    baseURL: apiBase,
+    credentials: 'include',
+    headers: requestHeaders,
+  }),
+)
+
+const balance = computed(() => balanceResponse.value?.balance ?? 0)
 const agreed = ref(false)
 const confirmed = ref(false)
-// 購入確定時にカートを空にするため、完了画面の表示内容は確定時点の値を保持しておく
-const order = ref({ number: '', count: 0, total: 0 })
+const purchasing = ref(false)
+// 購入後にカートが空になっても完了画面へ購入時点の件数・合計を表示する
+const order = ref({ count: 0, total: 0 })
 
 const subtotal = computed(() => cartStore.subtotal)
 // 手数料は取らないため、合計は小計と同じ
 const total = computed(() => subtotal.value)
 const remaining = computed(() => balance.value - total.value)
 const insufficient = computed(() => remaining.value < 0)
-const canConfirm = computed(() => cartStore.count > 0 && agreed.value && !insufficient.value)
+const canConfirm = computed(() =>
+  cartStore.count > 0
+  && agreed.value
+  && !insufficient.value
+  && !balancePending.value
+  && !balanceError.value
+  && !purchasing.value,
+)
 
-function formatNumber(value) {
+function formatNumber(value: number) {
   return value.toLocaleString()
 }
 
-// 購入APIとの接続は別Issueのため、購入確定はモックのまま(完了画面の表示だけ切り替える)
-// サーバーのカートを消す cartStore.clear() は、実際には購入していないのでここでは呼ばない
-function onConfirm() {
+async function onConfirm() {
   if (!canConfirm.value) return
-  order.value = { number: `CB-${Date.now()}`, count: cartStore.count, total: total.value }
-  balance.value = remaining.value
-  confirmed.value = true
+
+  purchasing.value = true
+  try {
+    const result = await $fetch<CartPurchaseResponse>('/api/purchases/cart', {
+      baseURL: apiBase,
+      method: 'POST',
+      credentials: 'include',
+      headers: requestHeaders,
+      body: { expected_total: total.value },
+    })
+
+    order.value = { count: result.purchases.length, total: result.total }
+    balanceResponse.value = { balance: result.balance }
+    // 購入APIはDB内でカートも空にするため、ヘッダーを含む画面側の状態も空にする
+    cartStore.reset()
+    confirmed.value = true
+  } catch (error) {
+    showError(purchaseErrorMessage(error))
+    // 価格変更・残高不足・別タブでのカート変更を画面へ反映する
+    await Promise.allSettled([refreshCart(), refreshBalance()])
+  } finally {
+    purchasing.value = false
+  }
 }
 </script>
