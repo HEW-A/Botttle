@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, reactive, ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { createPinia, defineStore, setActivePinia } from 'pinia'
 
 // Nuxt の自動インポートはグローバルに用意し、その後で store を動的 import する
@@ -8,7 +8,6 @@ const navigateToMock = vi.fn()
 const authStore = reactive({ user: null as { user_id: string } | null })
 
 vi.stubGlobal('ref', ref)
-vi.stubGlobal('computed', computed)
 vi.stubGlobal('watch', watch)
 vi.stubGlobal('defineStore', defineStore)
 vi.stubGlobal('$fetch', fetchMock)
@@ -55,15 +54,14 @@ describe('fetch', () => {
     const favorite = await storeWith(A)
     expect(favorite.has(A)).toBe(true)
     expect(favorite.has(B)).toBe(false)
-    expect(favorite.items).toEqual([{ chatbot_id: A }])
-    expect(favorite.loaded).toBe(true)
+    expect(favorite.loading).toBe(false)
   })
 
-  it('失敗したときはエラーを投げ、未取得のままにする', async () => {
+  it('失敗したときはエラーを投げ、前回の内容を残す', async () => {
+    const favorite = await storeWith(A)
     fetchMock.mockRejectedValueOnce(fetchError(500))
-    const favorite = useFavoriteStore()
     await expect(favorite.fetch()).rejects.toMatchObject({ statusCode: 500 })
-    expect(favorite.loaded).toBe(false)
+    expect(favorite.ids).toEqual([A])
     expect(favorite.loading).toBe(false)
   })
 })
@@ -119,7 +117,8 @@ describe('add', () => {
     await favorite.add(A)
     oldList.resolve([])
     await oldFetch
-    await vi.waitFor(() => expect(favorite.loaded).toBe(true))
+    await vi.waitFor(() => expect(favorite.loading).toBe(false))
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(favorite.has(A)).toBe(true)
   })
 })
@@ -131,7 +130,6 @@ describe('remove', () => {
     await favorite.remove(A)
     expect(fetchMock).toHaveBeenCalledWith(`/api/favorites/${A}`, expect.objectContaining({ method: 'DELETE' }))
     expect(favorite.ids).toEqual([B])
-    expect(favorite.items).toEqual([{ chatbot_id: B }])
   })
 
   it('404(解除済み)は成功として扱う', async () => {
@@ -156,7 +154,6 @@ describe('ログイン状態との連動', () => {
     await expect(favorite.add(B)).rejects.toMatchObject({ statusCode: 401 })
     expect(authStore.user).toBeNull()
     expect(favorite.ids).toEqual([])
-    expect(favorite.items).toEqual([])
     expect(navigateToMock).toHaveBeenCalledWith('/login')
   })
 
@@ -170,6 +167,5 @@ describe('ログイン状態との連動', () => {
     post.resolve({})
     await pending
     expect(favorite.ids).toEqual([])
-    expect(favorite.loaded).toBe(false)
   })
 })

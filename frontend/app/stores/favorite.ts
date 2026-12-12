@@ -1,23 +1,15 @@
-import type { FavoriteItem } from '../../types/favorite'
 import { getErrorStatus } from '../utils/cart'
 
-// お気に入りに登録した商品を、お気に入りAPI(GET/POST/DELETE /api/favorites)と同期して保持するstore
+// お気に入りに登録した商品のIDを、お気に入りAPI(GET/POST/DELETE /api/favorites)と同期して保持するstore
 // エラーは画面に出さずに呼び出し元へ投げる(トーストを出すかどうかは各画面で決める)
 export const useFavoriteStore = defineStore('favorite', () => {
   // await の後は Nuxt のコンテキストが失われることがあるため、store を作った時点で取っておく
   const nuxtApp = useNuxtApp()
   const authStore = useAuthStore()
 
-  /** お気に入りに登録している商品のID。登録・解除をすぐに反映する */
   const ids = ref<string[]>([])
-  /** 最後に取得した一覧。登録の直後は、POST が chatbot_id しか返さないため、取り直すまで入らない */
-  const fetchedItems = ref<FavoriteItem[]>([])
-  /** 一覧画面に表示する商品(新しく登録した順)。解除した商品はすぐに除く */
-  const items = computed(() => fetchedItems.value.filter((item) => ids.value.includes(item.chatbot_id)))
   /** GET /api/favorites の取得中かどうか */
   const loading = ref(false)
-  /** 一度でも取得できたか */
-  const loaded = ref(false)
   /** 登録・解除の送信中の chatbot_id(連打防止に使う) */
   const pendingIds = ref<string[]>([])
 
@@ -58,11 +50,9 @@ export const useFavoriteStore = defineStore('favorite', () => {
     const seq = ++fetchSeq
     loading.value = true
     try {
-      const result = await request<FavoriteItem[]>('/api/favorites')
+      const result = await request<{ chatbot_id: string }[]>('/api/favorites')
       if (seq !== fetchSeq) return
-      fetchedItems.value = result
       ids.value = result.map((item) => item.chatbot_id)
-      loaded.value = true
     } catch (error) {
       if (seq !== fetchSeq) return
       handleUnauthorized(error)
@@ -111,11 +101,9 @@ export const useFavoriteStore = defineStore('favorite', () => {
   function reset() {
     fetchSeq++
     ids.value = []
-    fetchedItems.value = []
     loading.value = false
-    loaded.value = false
     pendingIds.value = []
   }
 
-  return { ids, fetchedItems, items, loading, loaded, pendingIds, has, isPending, fetch, add, remove, reset }
+  return { ids, loading, pendingIds, has, isPending, fetch, add, remove, reset }
 })

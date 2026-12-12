@@ -121,7 +121,7 @@
               :title="isFavorite ? 'お気に入りから外す' : 'お気に入りに追加'"
               :disabled="favoritePending"
               class="-mt-1.5 -mr-2"
-              :class="{ 'text-primary': isFavorite }"
+              :class="{ 'text-amber-500 hover:text-amber-500': isFavorite }"
               @click="toggleFavorite"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" :fill="isFavorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -274,9 +274,10 @@ const favoriteStore = useFavoriteStore()
 const isFavorite = computed(() => Boolean(product.value) && favoriteStore.has(product.value.chatbot_id))
 const favoritePending = computed(() => Boolean(product.value) && favoriteStore.isPending(product.value.chatbot_id))
 
+// お気に入り一覧など、他の画面で変わっていることがあるため、開くたびに取り直す。
 // 取得に失敗しても商品は見られるので、エラーは出さない(登録済みの商品をもう一度登録しても、store が成功として扱う)
 onMounted(() => {
-  if (isLoggedIn.value && !favoriteStore.loaded) favoriteStore.fetch().catch(() => {})
+  if (isLoggedIn.value) favoriteStore.fetch().catch(() => {})
 })
 
 async function toggleFavorite() {
