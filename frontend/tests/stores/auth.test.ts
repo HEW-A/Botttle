@@ -28,14 +28,16 @@ beforeEach(() => {
 })
 
 describe('login', () => {
-  it('ログインできたらカートを取得する', async () => {
+  it('前のカートを空にしてから、ログインしたユーザーのカートを取得する', async () => {
     fetchMock.mockResolvedValueOnce(USER)
     const auth = useAuthStore()
 
     await auth.login('buyer', 'password')
 
     expect(auth.user).toEqual(USER)
+    expect(cartStore.reset).toHaveBeenCalledTimes(1)
     expect(cartStore.fetch).toHaveBeenCalledTimes(1)
+    expect(cartStore.reset.mock.invocationCallOrder[0]).toBeLessThan(cartStore.fetch.mock.invocationCallOrder[0])
   })
 
   it('カートの取得に失敗しても、ログインはエラーにしない', async () => {
@@ -53,6 +55,7 @@ describe('login', () => {
 
     await expect(auth.login('buyer', 'wrong')).rejects.toThrow()
     expect(cartStore.fetch).not.toHaveBeenCalled()
+    expect(cartStore.reset).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -64,6 +67,7 @@ describe('signup', () => {
     await auth.signup('buyer', '購入者', 'password')
 
     expect(auth.user).toEqual(USER)
+    expect(cartStore.reset).toHaveBeenCalledTimes(1)
     expect(cartStore.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -87,7 +91,8 @@ describe('logout', () => {
     await auth.logout()
 
     expect(auth.user).toBeNull()
-    expect(cartStore.reset).toHaveBeenCalledTimes(1)
+    // login前とlogout後にそれぞれ空にする
+    expect(cartStore.reset).toHaveBeenCalledTimes(2)
   })
 
   it('ログアウトに失敗したときは、ログイン状態もカートもそのまま', async () => {
@@ -98,6 +103,31 @@ describe('logout', () => {
     await expect(auth.logout()).rejects.toThrow()
 
     expect(auth.user).toEqual(USER)
-    expect(cartStore.reset).not.toHaveBeenCalled()
+    // login前の初期化だけで、失敗したlogoutでは追加の初期化をしない
+    expect(cartStore.reset).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('fetchMe', () => {
+  it('セッションを復元できない場合は前のカートを空にする', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('not logged in'))
+    const auth = useAuthStore()
+
+    await auth.fetchMe()
+
+    expect(auth.user).toBeNull()
+    expect(cartStore.reset).toHaveBeenCalledTimes(1)
+  })
+
+  it('Cookieのユーザーが変わっていた場合は前のカートを空にする', async () => {
+    fetchMock.mockResolvedValueOnce(USER).mockResolvedValueOnce({ ...USER, user_id: 'other' })
+    const auth = useAuthStore()
+    await auth.fetchMe()
+    cartStore.reset.mockClear()
+
+    await auth.fetchMe()
+
+    expect(auth.user?.user_id).toBe('other')
+    expect(cartStore.reset).toHaveBeenCalledTimes(1)
   })
 })
