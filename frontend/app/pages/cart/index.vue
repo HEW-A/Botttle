@@ -146,7 +146,7 @@
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">お支払い金額</span><span class="font-bold text-slate-900">{{ formatNumber(order.total) }} BC</span></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">残りの保有残高</span><span class="text-slate-900">{{ formatNumber(balance) }} BC</span></div>
         <UButton block size="lg" class="mt-1.5" to="/chat">チャットボットを利用開始する</UButton>
-        <UButton block variant="ghost" :to="`/users/${authStore.user?.user_id}/purchase-history`">購入履歴を見る</UButton>
+        <UButton block variant="ghost" to="/mypage/purchases">購入履歴を見る</UButton>
       </UCard>
     </CommonPageContainer>
   </div>
@@ -159,7 +159,6 @@ definePageMeta({
 
 const router = useRouter()
 const cartStore = useCartStore()
-const authStore = useAuthStore()
 const { showError } = useAppToast()
 
 useHead({
