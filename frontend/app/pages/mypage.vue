@@ -26,7 +26,7 @@
 
       <MypageMyCard v-else-if="profile" :profile="profile" @saved="applyUpdate" />
 
-      <MypageSideNav />
+      <MypageSideNav :badges="{ bots: split.drafts.length }" />
     </aside>
 
     <div class="min-w-0 flex-1">
@@ -41,7 +41,12 @@ definePageMeta({
 })
 
 const { profile, loading, loadError, load, applyUpdate } = useMyProfile()
+// 自分のボットの一覧は、メニューの下書きの件数にも使うため、どのページを開いてもここで読む
+const { split, load: loadBots } = useMyBots()
 
 // 開くたびに読み直す(他の画面で購入・出品したあとも、所持コインや件数が新しい値になるように)
-onMounted(load)
+onMounted(() => {
+  load()
+  loadBots()
+})
 </script>
