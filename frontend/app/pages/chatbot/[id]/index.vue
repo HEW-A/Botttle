@@ -116,11 +116,15 @@
               variant="ghost"
               size="sm"
               square
-              aria-label="お気に入りに追加"
-              title="お気に入りに追加"
+              aria-label="お気に入り"
+              :aria-pressed="isFavorite"
+              :title="isFavorite ? 'お気に入りから外す' : 'お気に入りに追加'"
+              :disabled="favoritePending"
               class="-mt-1.5 -mr-2"
+              :class="{ 'text-amber-500 hover:text-amber-500': isFavorite }"
+              @click="toggleFavorite"
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" :fill="isFavorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z" />
               </svg>
             </UButton>
@@ -264,5 +268,32 @@ async function buyNow() {
   // すでにカートに入っていた(409)ときは、エラーを出さずにそのままカートへ進む
   const result = await tryAddToCart({ notifyExists: false })
   if (result !== 'failed') await navigateTo('/cart')
+}
+
+const favoriteStore = useFavoriteStore()
+const isFavorite = computed(() => Boolean(product.value) && favoriteStore.has(product.value.chatbot_id))
+const favoritePending = computed(() => Boolean(product.value) && favoriteStore.isPending(product.value.chatbot_id))
+
+// お気に入り一覧など、他の画面で変わっていることがあるため、開くたびに取り直す。
+// 取得に失敗しても商品は見られるので、エラーは出さない(登録済みの商品をもう一度登録しても、store が成功として扱う)
+onMounted(() => {
+  if (isLoggedIn.value) favoriteStore.fetch().catch(() => {})
+})
+
+async function toggleFavorite() {
+  if (!isLoggedIn.value) {
+    await navigateTo('/login')
+    return
+  }
+  if (favoritePending.value) return
+
+  const id = product.value.chatbot_id
+  const removing = isFavorite.value
+  try {
+    await (removing ? favoriteStore.remove(id) : favoriteStore.add(id))
+    showSuccess(removing ? 'お気に入りから外しました' : 'お気に入りに追加しました')
+  } catch (e) {
+    showError(favoriteErrorMessage(e))
+  }
 }
 </script>
