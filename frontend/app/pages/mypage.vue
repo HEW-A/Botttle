@@ -7,12 +7,16 @@
 <template>
   <CommonPageContainer class="flex flex-col gap-8 lg:flex-row-reverse lg:items-start">
     <aside class="flex flex-col gap-4 lg:w-72 lg:flex-none">
-      <div v-if="loading && !profile" class="flex animate-pulse flex-col items-center gap-3.5 border border-slate-200 bg-white p-6" role="status" aria-label="プロフィールを読み込んでいます">
-        <div class="size-24 rounded-full bg-slate-200" />
-        <div class="h-5 w-32 bg-slate-100" />
-        <div class="h-4 w-full bg-slate-100" />
-        <div class="h-4 w-full bg-slate-100" />
-        <div class="h-12 w-full bg-slate-100" />
+      <div v-if="loading && !profile" class="flex animate-pulse flex-col gap-3 border border-slate-200 bg-white p-4" role="status" aria-label="プロフィールを読み込んでいます">
+        <div class="flex items-center gap-3">
+          <div class="size-12 flex-none rounded-full bg-slate-200" />
+          <div class="flex flex-1 flex-col gap-1.5">
+            <div class="h-4 w-28 bg-slate-100" />
+            <div class="h-3 w-20 bg-slate-100" />
+          </div>
+        </div>
+        <div class="h-11 w-full bg-slate-100" />
+        <div class="h-9 w-full bg-slate-100" />
       </div>
 
       <div v-else-if="loadError && !profile" class="flex flex-col items-center gap-3 border border-slate-200 bg-white p-6 text-center">
