@@ -1,6 +1,7 @@
 <!--
   マイページ右下のメニュー。今いるページは NuxtLink が aria-current="page" を付けるので、それで強調する。
   下書きの件数などのバッジは、badges に { bots: 2 } のように渡す。
+  ログアウトは確認のモーダル(CommonLogoutConfirmModal)を開いてから行う。
 -->
 <template>
   <nav aria-label="マイページ" class="flex flex-col border border-slate-200 bg-white">
@@ -18,12 +19,13 @@
 
     <button
       type="button"
-      class="flex min-h-12 items-center border-t border-slate-200 px-5 text-left text-sm text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 disabled:opacity-60"
-      :disabled="logoutLoading"
-      @click="handleLogout"
+      class="flex min-h-12 items-center border-t border-slate-200 px-5 text-left text-sm text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700"
+      @click="logoutConfirmOpen = true"
     >
-      {{ logoutLoading ? 'ログアウト中...' : 'ログアウト' }}
+      ログアウト
     </button>
+
+    <CommonLogoutConfirmModal v-model:open="logoutConfirmOpen" />
   </nav>
 </template>
 
@@ -41,17 +43,6 @@ const MYPAGE_NAV_ITEMS: { key: MypageNavKey; label: string; to: string; badgeLab
   { key: 'favorites', label: 'お気に入り', to: '/mypage/favorites' },
 ]
 
-const authStore = useAuthStore()
-const router = useRouter()
-const logoutLoading = ref(false)
-
-async function handleLogout() {
-  logoutLoading.value = true
-  try {
-    await authStore.logout()
-  } finally {
-    logoutLoading.value = false
-    router.push('/')
-  }
-}
+// ログアウトは確認のモーダルを挟む(押し間違えてログアウトしないように)
+const logoutConfirmOpen = ref(false)
 </script>

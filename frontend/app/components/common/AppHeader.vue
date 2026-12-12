@@ -147,12 +147,12 @@
           </div>
 
           <UButton :to="myPagePath" variant="outline" block @click="accountModalOpen = false">マイページ</UButton>
-          <UButton block :disabled="logoutLoading" @click="handleLogout">
-            {{ logoutLoading ? 'ログアウト中...' : 'ログアウト' }}
-          </UButton>
+          <UButton block @click="openLogoutConfirm">ログアウト</UButton>
         </div>
       </template>
     </UModal>
+
+    <CommonLogoutConfirmModal v-model:open="logoutConfirmOpen" />
   </header>
 </template>
 
@@ -180,24 +180,19 @@ const cartLabel = computed(() => (cartCount.value > 0 ? `カート（${cartCount
 // アカウントのボタンに出す文字(ユーザー名の頭文字)
 const userInitial = computed(() => (authUser.value?.username || '?').trim().charAt(0).toUpperCase())
 
-const router = useRouter()
 const accountModalOpen = ref(false)
-const logoutLoading = ref(false)
+// ログアウトは確認のモーダルを挟む(押し間違えてログアウトしないように)
+const logoutConfirmOpen = ref(false)
 
 function openAccountModal() {
   closeMobileMenu()
   accountModalOpen.value = true
 }
 
-async function handleLogout() {
-  logoutLoading.value = true
-  try {
-    await authStore.logout()
-  } finally {
-    logoutLoading.value = false
-    accountModalOpen.value = false
-    router.push('/')
-  }
+// モーダルを重ねないよう、アカウントのモーダルを閉じてから確認のモーダルを開く
+function openLogoutConfirm() {
+  accountModalOpen.value = false
+  logoutConfirmOpen.value = true
 }
 
 const mobileMenuOpen = ref(false)
