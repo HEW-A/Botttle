@@ -146,13 +146,13 @@
             <p class="text-base font-bold text-slate-900">{{ authUser?.username }}</p>
           </div>
 
-          <UButton :to="myProfilePath" variant="outline" block @click="accountModalOpen = false">マイページ</UButton>
-          <UButton block :disabled="logoutLoading" @click="handleLogout">
-            {{ logoutLoading ? 'ログアウト中...' : 'ログアウト' }}
-          </UButton>
+          <UButton :to="myPagePath" variant="outline" block @click="accountModalOpen = false">マイページ</UButton>
+          <UButton block @click="openLogoutConfirm">ログアウト</UButton>
         </div>
       </template>
     </UModal>
+
+    <CommonLogoutConfirmModal v-model:open="logoutConfirmOpen" />
   </header>
 </template>
 
@@ -169,9 +169,9 @@ const props = withDefaults(
 const authStore = useAuthStore()
 const { isLoggedIn: isLoggedInState, user: authUser } = storeToRefs(authStore)
 const isLoggedIn = computed(() => isLoggedInState.value && !props.forceGuest)
-const myProfilePath = computed(() => (authUser.value ? `/users/${authUser.value.user_id}` : '/login'))
-const myCreatedPath = computed(() => (authUser.value ? `${myProfilePath.value}/created` : '/login'))
-const myFavoritePath = computed(() => (authUser.value ? `${myProfilePath.value}/favorite` : '/login'))
+const myPagePath = computed(() => (authUser.value ? '/mypage' : '/login'))
+const myCreatedPath = computed(() => (authUser.value ? '/mypage/bots' : '/login'))
+const myFavoritePath = computed(() => (authUser.value ? '/mypage/favorites' : '/login'))
 // カートの件数(ログイン時・起動時に plugins/auth.ts と stores/auth.ts で取得し、追加・削除・ログアウトで更新される)
 const { count: cartCount } = storeToRefs(useCartStore())
 // バッジが広がりすぎないよう、100件以上は「99+」にする
@@ -180,24 +180,19 @@ const cartLabel = computed(() => (cartCount.value > 0 ? `カート（${cartCount
 // アカウントのボタンに出す文字(ユーザー名の頭文字)
 const userInitial = computed(() => (authUser.value?.username || '?').trim().charAt(0).toUpperCase())
 
-const router = useRouter()
 const accountModalOpen = ref(false)
-const logoutLoading = ref(false)
+// ログアウトは確認のモーダルを挟む(押し間違えてログアウトしないように)
+const logoutConfirmOpen = ref(false)
 
 function openAccountModal() {
   closeMobileMenu()
   accountModalOpen.value = true
 }
 
-async function handleLogout() {
-  logoutLoading.value = true
-  try {
-    await authStore.logout()
-  } finally {
-    logoutLoading.value = false
-    accountModalOpen.value = false
-    router.push('/')
-  }
+// モーダルを重ねないよう、アカウントのモーダルを閉じてから確認のモーダルを開く
+function openLogoutConfirm() {
+  accountModalOpen.value = false
+  logoutConfirmOpen.value = true
 }
 
 const mobileMenuOpen = ref(false)
