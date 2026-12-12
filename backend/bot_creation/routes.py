@@ -101,12 +101,17 @@ def _ingest_or_rollback(chatbot_id: str, pdf_id: str, file_path: str, file_bytes
         reason = SERVER_INGEST_FAILED
 
     # 保存を取り消す（bot_chunk は bot_pdf を消すと一緒に消える）
+        # 保存を取り消す（bot_chunk は bot_pdf を消すと一緒に消える）。
+    # 片方が失敗しても、もう片方は必ず試すよう別々に行う
     try:
         supabase.table("bot_pdf").delete().eq("pdf_id", pdf_id).execute()
+    except Exception:
+        logger.exception("[ingest] 取り込みに失敗したPDFを bot_pdf から削除できませんでした: %s", file_name)
+    try:
         supabase.storage.from_(BOT_PDF_BUCKET).remove([file_path])
     except Exception:
-        logger.exception("[ingest] 取り込みに失敗したPDFの後片付けに失敗しました: %s", file_name)
-
+        logger.exception("[ingest] 取り込みに失敗したPDFを Storage から削除できませんでした: %s", file_name)
+    
     raise ValueError(reason)
 
 

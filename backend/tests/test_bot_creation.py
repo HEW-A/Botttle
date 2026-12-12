@@ -199,6 +199,28 @@ def test_upload_single_pdf_rolls_back_when_rag_ingest_fails(error, expected_reas
     upload_path = mock_supabase.storage.from_.return_value.upload.call_args.args[0]
     mock_supabase.storage.from_.return_value.remove.assert_called_once_with([upload_path])
 
+def test_rollback_removes_storage_file_even_if_db_delete_fails():
+    """bot_pdf の削除に失敗しても、Storage のファイルは削除を試みること。"""
+    file = FakeFile("scan.pdf")
+
+    with patch("bot_creation.routes._validate_pdf", return_value=None), \
+         patch("bot_creation.routes._extract_text_from_pdf", return_value=""), \
+         patch("bot_creation.routes.supabase") as mock_supabase, \
+         patch("bot_creation.routes.ingest_pdf", side_effect=ValueError("文字なし")):
+
+        mock_insert_result = MagicMock()
+        mock_insert_result.data = [{"pdf_id": "pdf-uuid-9"}]
+        mock_supabase.table.return_value.insert.return_value.execute.return_value = mock_insert_result
+        # bot_pdf の削除だけ失敗させる
+        mock_supabase.table.return_value.delete.return_value.eq.return_value.execute.side_effect = RuntimeError("DB down")
+
+        with pytest.raises(ValueError, match="文字を選択できるPDF"):
+            _upload_single_pdf("chatbot-uuid-1", file)
+
+    upload_path = mock_supabase.storage.from_.return_value.upload.call_args.args[0]
+    mock_supabase.storage.from_.return_value.remove.assert_called_once_with([upload_path])
+
+
 def test_ingest_pdf_treats_rag_import_error_as_server_problem():
     """rag を読み込めないときは、PDFの中身の問題（ValueError）ではなくサーバーの問題として扱うこと。"""
     from bot_creation import routes
