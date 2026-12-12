@@ -78,7 +78,7 @@
                 保有BCで支払う
               </span>
               <span class="border border-primary px-2.5 py-1 text-xs font-bold text-primary">
-                {{ balancePending ? '残高を確認中...' : `残高 ${formatNumber(balance)} BC` }}
+                {{ balancePending ? '残高を確認中...' : `残高 ${formatOptionalNumber(balance)} BC` }}
               </span>
             </label>
             <label class="flex cursor-not-allowed items-center justify-between gap-3 py-3 opacity-50">
@@ -110,10 +110,10 @@
 
           <div class="h-px bg-slate-200"></div>
           <div class="flex flex-col gap-2 text-sm">
-            <div class="flex items-baseline justify-between"><span class="text-slate-500">保有残高</span><span class="text-slate-900">{{ formatNumber(balance) }} BC</span></div>
+            <div class="flex items-baseline justify-between"><span class="text-slate-500">保有残高</span><span class="text-slate-900">{{ formatOptionalNumber(balance) }} BC</span></div>
             <div class="flex items-baseline justify-between">
               <span class="text-slate-500">支払い後残高</span>
-              <span class="font-bold" :class="insufficient ? 'text-red-600' : 'text-slate-900'">{{ formatNumber(remaining) }} BC</span>
+              <span class="font-bold" :class="insufficient ? 'text-red-600' : 'text-slate-900'">{{ formatOptionalNumber(remaining) }} BC</span>
             </div>
           </div>
 
@@ -149,7 +149,7 @@
         <div class="h-px w-full bg-slate-200"></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">購入点数</span><span class="text-slate-900">{{ order.count }}点</span></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">お支払い金額</span><span class="font-bold text-slate-900">{{ formatNumber(order.total) }} BC</span></div>
-        <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">残りの保有残高</span><span class="text-slate-900">{{ formatNumber(balance) }} BC</span></div>
+        <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">残りの保有残高</span><span class="text-slate-900">{{ formatOptionalNumber(balance) }} BC</span></div>
         <UButton block size="lg" class="mt-1.5" to="/chat">チャットボットを利用開始する</UButton>
         <UButton block variant="ghost" :to="`/users/${authStore.user?.user_id}/purchase-history`">購入履歴を見る</UButton>
       </UCard>
@@ -213,7 +213,8 @@ const {
   }),
 )
 
-const balance = computed(() => balanceResponse.value?.balance ?? 0)
+// 取得失敗と実際の残高0を区別し、取得できていない場合は画面上で「—」と表示する
+const balance = computed<number | null>(() => balanceResponse.value?.balance ?? null)
 const agreed = ref(false)
 const confirmed = ref(false)
 const purchasing = ref(false)
@@ -223,11 +224,14 @@ const order = ref({ count: 0, total: 0 })
 const subtotal = computed(() => cartStore.subtotal)
 // 手数料は取らないため、合計は小計と同じ
 const total = computed(() => subtotal.value)
-const remaining = computed(() => balance.value - total.value)
-const insufficient = computed(() => remaining.value < 0)
+const remaining = computed<number | null>(() =>
+  balance.value === null ? null : balance.value - total.value,
+)
+const insufficient = computed(() => remaining.value !== null && remaining.value < 0)
 const canConfirm = computed(() =>
   cartStore.count > 0
   && agreed.value
+  && balance.value !== null
   && !insufficient.value
   && !balancePending.value
   && !balanceError.value
@@ -236,6 +240,10 @@ const canConfirm = computed(() =>
 
 function formatNumber(value: number) {
   return value.toLocaleString()
+}
+
+function formatOptionalNumber(value: number | null) {
+  return value === null ? '—' : formatNumber(value)
 }
 
 async function onConfirm() {
