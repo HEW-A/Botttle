@@ -55,13 +55,25 @@ def _db_row(**overrides):
     return row
 
 
-def _get(client, url, rows=()):
-    """supabase をモックにしてGETし、(レスポンス, クエリ, db) を返す"""
+
+def _get(client, url, rows=(), purchase_count=0):
+    """supabase をモックにしてGETし、(レスポンス, 商品クエリ, db) を返す"""
     with patch("products.routes.supabase") as db:
-        query = _chain(list(rows))
-        db.table.return_value = query
+        # 商品情報を取得するためのモック
+        product_query = _chain(list(rows))
+
+        # 購入数を取得するためのモック
+        purchase_query = _chain([])
+        purchase_result = _db_result([])
+        purchase_result.count = purchase_count
+        purchase_query.execute.return_value = purchase_result
+
+        # 1回目のtable()は商品、2回目は購入履歴
+        db.table.side_effect = [product_query, purchase_query]
+
         response = client.get(url)
-    return response, query, db
+
+    return response, product_query, db
 
 
 # ============================================================
@@ -469,10 +481,29 @@ def test_get_product_normalizes_chatbot_id(client, raw_id):
     assert response.status_code == 200
 
 
-def test_get_product_does_not_return_stats(client):
-    # 集計の項目は一覧・検索だけで返す
-    response, _, _ = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()])
+def test_get_product_returns_purchase_count(client):
+    with patch("products.routes.supabase") as db:
+        product_query = _chain([_db_row()])
+        purchase_query = _chain([])
 
-    body = response.get_json()
-    for field in ("purchase_count", "review_count", "rating_avg"):
-        assert field not in body
+        purchase_result = _db_result([])
+        purchase_result.count = 12
+        purchase_query.execute.return_value = purchase_result
+
+        db.table.side_effect = [product_query, purchase_query]
+
+        response = client.get(f"/api/products/{CHATBOT_ID}")
+
+    assert response.status_code == 200
+    assert response.get_json()["purchase_count"] == 12
+
+def test_get_product_returns_purchase_count(client):
+    response, _, _ = _get(
+        client,
+        f"/api/products/{CHATBOT_ID}",
+        [_db_row()],
+        purchase_count=12,
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["purchase_count"] == 12

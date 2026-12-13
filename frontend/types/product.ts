@@ -13,6 +13,7 @@ export interface Product {
   /** 出品者のユーザー名 */
   username: string | null
   category_name: string | null
+  purchase_count: number
 }
 
 /** ランキングの種類。GET /api/products/ranking の sort */
@@ -55,4 +56,6 @@ export interface ProductCard {
   description: string | null
   /** 出品者のユーザー名。未設定なら null */
   seller: string | null
+    /** 購入された回数 */
+  product_purchase_count: number
 }
