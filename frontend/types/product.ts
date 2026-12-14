@@ -38,7 +38,7 @@ export interface Category {
   category_id: number
   category_name: string
   /** 出品中(出品者が退会していない)の商品数 */
-  product_count: number
+  purchase_count?: number
 }
 
 /** 商品カード(ホーム画面の一覧)に表示する値 */
@@ -57,5 +57,5 @@ export interface ProductCard {
   /** 出品者のユーザー名。未設定なら null */
   seller: string | null
     /** 購入された回数 */
-  product_purchase_count: number
-}
+    purchaseCount?: number
+  }

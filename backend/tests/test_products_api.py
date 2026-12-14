@@ -480,23 +480,6 @@ def test_get_product_normalizes_chatbot_id(client, raw_id):
     assert query.eq.call_args_list[-1] == call("chatbot_id", CHATBOT_ID)
     assert response.status_code == 200
 
-
-def test_get_product_returns_purchase_count(client):
-    with patch("products.routes.supabase") as db:
-        product_query = _chain([_db_row()])
-        purchase_query = _chain([])
-
-        purchase_result = _db_result([])
-        purchase_result.count = 12
-        purchase_query.execute.return_value = purchase_result
-
-        db.table.side_effect = [product_query, purchase_query]
-
-        response = client.get(f"/api/products/{CHATBOT_ID}")
-
-    assert response.status_code == 200
-    assert response.get_json()["purchase_count"] == 12
-
 def test_get_product_returns_purchase_count(client):
     response, _, _ = _get(
         client,
@@ -507,3 +490,4 @@ def test_get_product_returns_purchase_count(client):
 
     assert response.status_code == 200
     assert response.get_json()["purchase_count"] == 12
+    

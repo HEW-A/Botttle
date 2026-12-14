@@ -225,7 +225,7 @@ def get_product(chatbot_id):
     # is_deleted=True の購入履歴も購入数に含める
     purchase_response = (
         supabase.table("purchases")
-        .select("chatbot_id", count="exact")
+        .select("chatbot_id", count="exact", head=True)
         .eq("chatbot_id", normalized_id)
         .execute()
     )

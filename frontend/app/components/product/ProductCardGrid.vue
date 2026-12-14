@@ -36,8 +36,8 @@
       <div class="flex flex-col gap-2 p-3.5" :class="{ 'flex-1': detailed }">
         <span v-if="card.tag" :class="categoryTagClass(card.categoryId)">{{ card.tag }}</span>
         <h3 class="text-base font-bold text-slate-900">{{ card.title }}</h3>
-        <span class="text-xs text-slate-500">
-        購入数：{{ card.purchase_count.toLocaleString('ja-JP') }}件
+        <span v-if="card.purchaseCount !== undefined" class="text-xs text-slate-500">
+        購入数：{{ card.purchaseCount.toLocaleString('ja-JP') }}件
         </span>
         <template v-if="detailed">
           <p v-if="card.description" class="line-clamp-2 text-xs text-slate-500">{{ card.description }}</p>

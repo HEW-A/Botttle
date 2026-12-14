@@ -81,7 +81,9 @@
           <UCard>
             <span v-if="product.category_name" class="mb-3" :class="categoryTagClass(product.category_id)">{{ product.category_name }}</span>
             <h1 class="mb-2 text-xl font-bold text-balance text-slate-900">{{ product.bot_name }}</h1>
-            <p class="mb-2 text-xs text-slate-500">購入数：{{ product.purchase_count.toLocaleString('ja-JP') }}件</p>
+            <p v-if="product.purchase_count !== undefined" class="mb-2 text-xs text-slate-500">
+            購入数：{{ product.purchase_count.toLocaleString('ja-JP') }}件
+            </p>
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-500">
               <div class="flex items-center gap-1.5 font-bold text-slate-900">
                 <svg class="fill-amber-500" width="16" height="16" viewBox="0 0 24 24" stroke="none" aria-hidden="true">
