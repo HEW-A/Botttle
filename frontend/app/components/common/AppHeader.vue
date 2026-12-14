@@ -125,7 +125,19 @@
     <UModal v-model:open="accountModalOpen" title="アカウント" :ui="{ content: 'sm:max-w-xs' }">
       <template #content>
         <div class="relative flex flex-col gap-5 px-8 py-9">
-          <CommonModalCloseButton @click="accountModalOpen = false" />
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            square
+            aria-label="閉じる"
+            class="absolute top-3 right-3"
+            @click="accountModalOpen = false"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </UButton>
 
           <div class="flex flex-col items-center gap-2 text-center">
             <div class="flex size-14 items-center justify-center rounded-full bg-primary-100 text-lg font-bold text-primary-700" aria-hidden="true">

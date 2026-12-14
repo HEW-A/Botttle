@@ -131,13 +131,6 @@
       :ui="{ content: 'sm:max-w-md' }"
     >
       <template #content>
-        <!-- UModal の中身は子要素の間に区切り線が付くため、閉じるボタンも問いかけの文と同じ要素の中に置く -->
-        <div>
-          <CommonModalCloseButton label="編集に戻る" :disabled="submitting" @click="closePreview" />
-          <p class="px-6 pt-9 pb-4 text-center text-base font-bold text-slate-900" aria-hidden="true">
-            {{ isListed ? 'この内容で更新しますか？' : 'この内容で出品しますか？' }}
-          </p>
-        </div>
         <div class="flex h-40 w-full items-center justify-center overflow-hidden bg-slate-200">
           <img v-if="thumbnail" :src="thumbnail" alt="サムネイルのプレビュー" class="size-full object-cover" />
           <svg v-else class="text-slate-400" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

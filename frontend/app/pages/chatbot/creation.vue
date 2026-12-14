@@ -80,7 +80,11 @@
     >
       <template #content>
         <div class="relative flex flex-col items-center gap-4 px-10 py-11">
-          <CommonModalCloseButton @click="closeModal" />
+          <UButton color="neutral" variant="ghost" size="sm" square aria-label="閉じる" class="absolute top-3 right-3" @click="closeModal">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </UButton>
           <div class="flex size-13 items-center justify-center rounded-full border-2 border-primary text-primary">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 6L9 17l-5-5"></path>

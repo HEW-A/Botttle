@@ -73,18 +73,6 @@ export default defineAppConfig({
       },
     },
 
-    // モーダル(すべてのモーダルで共通)。枠線は Nuxt UI 標準のまま、背景だけ少し暗くする。
-    // 右上の閉じるボタンは CommonModalCloseButton を使う(普段は × だけ、マウスを乗せると赤)。
-    modal: {
-      variants: {
-        overlay: {
-          true: {
-            overlay: 'bg-slate-900/55',
-          },
-        },
-      },
-    },
-
     card: {
       slots: {
         body: 'p-6 sm:p-6',
