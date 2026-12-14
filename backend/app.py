@@ -9,7 +9,7 @@ from common.supabase_client import supabase
 
 from auth.routes import auth_bp
 from bot_creation.routes import bot_creation_bp
-from bot_chat.routes import bot_chat_bp 
+from bot_chat import bot_chat_bp 
 from products.routes import products_bp
 from categories.routes import categories_bp
 from botarena.routes import botarena_bp

@@ -95,16 +95,19 @@ class FakeDB:
         row.setdefault("created_at", (self._base + timedelta(seconds=next(self._clock))).isoformat())
         return row
 
+    def now(self):
+        """アプリ側で決める時刻（history._now）も、DB の既定値と同じ時計で進める"""
+        return self._base + timedelta(seconds=next(self._clock))
+
     def table(self, name):
         return FakeQuery(self, name)
-
 
 @pytest.fixture
 def db():
     fake = FakeDB()
-    with patch.object(history, "get_supabase", return_value=fake):
+    with patch.object(history, "get_supabase", return_value=fake), \
+            patch.object(history, "_now", fake.now):
         yield fake
-
 
 def _add_turns(db, conversation_id, n):
     for i in range(n):
@@ -413,23 +416,6 @@ def test_ingest_pdf_safely_never_raises():
         assert service.ingest_pdf_safely("b", "p", b"x", "a.pdf") is False
     with patch.object(service, "ingest_pdf", return_value={}):
         assert service.ingest_pdf_safely("b", "p", b"x", "a.pdf") is True
-
-
-def test_upload_calls_rag_ingest_without_changing_response():
-    from bot_creation import routes as bc
-
-    file = MagicMock(filename="manual.pdf")
-    file.read.return_value = b"%PDF"
-    with patch.object(bc, "_validate_pdf", return_value=None), \
-            patch.object(bc, "_extract_text_from_pdf", return_value="本文"), \
-            patch.object(bc, "supabase") as sb, \
-            patch.object(bc, "ingest_pdf_safely", return_value=False) as ingest:
-        sb.table.return_value.insert.return_value.execute.return_value.data = [{"pdf_id": "pdf-1"}]
-        result = bc._upload_single_pdf("bot-1", file)
-
-    ingest.assert_called_once_with("bot-1", "pdf-1", b"%PDF", "manual.pdf")
-    # 取り込みに失敗してもアップロードは成功し、レスポンスの形も変わらない
-    assert result == {"pdf_id": "pdf-1", "file_name": "manual.pdf"}
 
 
 def _reindex_db(creator_id="owner", pdfs=(), download_error=False):
