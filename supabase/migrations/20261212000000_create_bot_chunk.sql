@@ -43,7 +43,8 @@ alter table public.bot_chunk enable row level security;
 create or replace function public.match_bot_chunks_local(
     p_chatbot_id    uuid,
     query_embedding vector(384),
-    match_count     integer default 10
+    match_count     integer default 10,
+    p_pdf_id        uuid default null
 )
 returns table (
     chunk_id    uuid,
@@ -64,6 +65,7 @@ as $$
         from public.bot_chunk c
         where c.chatbot_id = p_chatbot_id
           and c.embedding_local is not null
+          and (p_pdf_id is null or c.pdf_id = p_pdf_id)
     )
     select c.chunk_id, c.pdf_id, p.file_name, c.page, c.chunk_index,
            c.is_doc_info, c.content,
@@ -76,7 +78,8 @@ $$;
 create or replace function public.match_bot_chunks_openai(
     p_chatbot_id    uuid,
     query_embedding vector(1536),
-    match_count     integer default 10
+    match_count     integer default 10,
+    p_pdf_id        uuid default null
 )
 returns table (
     chunk_id    uuid,
@@ -97,6 +100,7 @@ as $$
         from public.bot_chunk c
         where c.chatbot_id = p_chatbot_id
           and c.embedding_openai is not null
+          and (p_pdf_id is null or c.pdf_id = p_pdf_id)
     )
     select c.chunk_id, c.pdf_id, p.file_name, c.page, c.chunk_index,
            c.is_doc_info, c.content,

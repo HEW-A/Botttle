@@ -39,10 +39,12 @@ class FakeLocalModel:
 class FakeSupabase:
     """table().delete()/insert() と rpc() の呼び出しを記録する"""
 
-    def __init__(self, rpc_rows=None, fail_insert_at=None):
+    def __init__(self, rpc_rows=None, fail_insert_at=None, files=None):
         self.inserted = []
         self.deleted = []
         self.rpc_rows = rpc_rows or []
+        self.files = files or []          # bot_pdf の行（ボットの資料の一覧）
+        self.rpc_calls = []
         self.fail_insert_at = fail_insert_at
         self._insert_calls = 0
 
@@ -66,12 +68,19 @@ class FakeSupabase:
 
         query.delete.side_effect = delete
         query.insert.side_effect = insert
+        if name == "bot_pdf":
+            query.select.return_value.eq.return_value.execute.return_value.data = sb.files
         return query
 
     def rpc(self, fn, params):
         self.rpc_called = (fn, params)
+        self.rpc_calls.append((fn, params))
+        rows = self.rpc_rows
+        # 検索関数と同じく、p_pdf_id があればその資料のチャンクだけを返す
+        if params.get("p_pdf_id"):
+            rows = [r for r in rows if r["pdf_id"] == params["p_pdf_id"]]
         res = MagicMock()
-        res.execute.return_value.data = [dict(r) for r in self.rpc_rows]
+        res.execute.return_value.data = [dict(r) for r in rows]
         return res
 
 
@@ -250,9 +259,13 @@ def test_ingest_pdf_rejects_bad_pdf():
 
 def _row(chunk_id, file_name, content, similarity, page=1, is_doc_info=False):
     return {
-        "chunk_id": chunk_id, "pdf_id": "p", "file_name": file_name, "page": page,
+        "chunk_id": chunk_id, "pdf_id": f"pdf-{file_name}", "file_name": file_name, "page": page,
         "content": content, "is_doc_info": is_doc_info, "similarity": similarity,
     }
+
+
+def _files(*names):
+    return [{"pdf_id": f"pdf-{name}", "file_name": name} for name in names]
 
 
 def test_search_prioritizes_doc_info_for_title_questions():
@@ -274,10 +287,44 @@ def test_search_filters_by_file_name_in_question():
         _row("a", "a.pdf", "内容A", 0.9),
         _row("b", "b.pdf", "内容B", 0.5),
     ]
-    with patch.object(retriever, "get_supabase", return_value=FakeSupabase(rpc_rows=rows)):
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
         result = retriever.search("bot-1", "b.pdf について教えて")
 
     assert [r["chunk_id"] for r in result] == ["b"]
+    # 指定した資料だけを検索している
+    assert sb.rpc_called[1]["p_pdf_id"] == "pdf-b.pdf"
+
+
+def test_search_finds_named_file_even_if_others_fill_top_candidates():
+    """他の資料のチャンクが上位を埋めていても、質問で指定した資料から探すこと"""
+    rows = [_row(f"a{i}", "a.pdf", "内容A", 0.9) for i in range(config.SEARCH_CANDIDATES)]
+    rows.append(_row("b", "b.pdf", "内容B", 0.1))
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        result = retriever.search("bot-1", "b.pdf について教えて")
+
+    assert [r["chunk_id"] for r in result] == ["b"]
+
+
+def test_search_returns_nothing_when_named_file_has_no_chunks():
+    """指定した資料に候補がなければ、他の資料の内容で答えないこと"""
+    rows = [_row("a", "a.pdf", "内容A", 0.9)]
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        assert retriever.search("bot-1", "b.pdf について教えて") == []
+
+
+def test_search_compares_each_named_file():
+    """複数の資料を指定したら、資料ごとに検索して、それぞれの最上位を残すこと"""
+    rows = [_row(f"a{i}", "a.pdf", "内容A", 0.9) for i in range(20)]
+    rows.append(_row("b", "b.pdf", "内容B", 0.1))
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        result = retriever.search("bot-1", "a.pdf と b.pdf を比べて")
+
+    assert {c[1]["p_pdf_id"] for c in sb.rpc_calls} == {"pdf-a.pdf", "pdf-b.pdf"}
+    assert "b" in [r["chunk_id"] for r in result]
 
 
 def test_fit_context_skips_too_long_chunk(monkeypatch):

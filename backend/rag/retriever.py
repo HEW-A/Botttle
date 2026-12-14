@@ -22,11 +22,34 @@ def bigrams(text):
     return {text[i:i + 2] for i in range(len(text) - 1)}
 
 
-def _target_files(question, rows):
-    """質問に書かれたファイル名（複数可）を見つける"""
+def _bot_files(chatbot_id):
+    """ボットの資料の一覧 [{"pdf_id", "file_name"}, ...]"""
+    res = (
+        get_supabase().table("bot_pdf")
+        .select("pdf_id, file_name")
+        .eq("chatbot_id", str(chatbot_id))
+        .execute()
+    )
+    return res.data or []
+
+
+def _target_files(question, files):
+    """質問に書かれたファイル名（複数可）の資料を、ボットの資料全体から見つける"""
     q = question.lower()
-    names = {r["file_name"] for r in rows}
-    return [name for name in names if name and name.lower() in q]
+    return [f for f in files if f["file_name"] and f["file_name"].lower() in q]
+
+
+def _match(chatbot_id, query_vec, pdf_id=None):
+    """検索関数（rpc）で候補を取る。pdf_id を渡すと、その資料だけを検索する"""
+    params = {
+        "p_chatbot_id": str(chatbot_id),
+        "query_embedding": query_vec,
+        "match_count": config.SEARCH_CANDIDATES,
+    }
+    if pdf_id:
+        params["p_pdf_id"] = str(pdf_id)
+    res = get_supabase().rpc(config.MATCH_FUNCTION, params).execute()
+    return [r for r in (res.data or []) if r["similarity"] >= MIN_SIMILARITY]
 
 
 def search(chatbot_id, question, top_k=None):
@@ -34,23 +57,19 @@ def search(chatbot_id, question, top_k=None):
     top_k = top_k or config.TOP_K
     query_vec = embed_query(question)
 
-    res = get_supabase().rpc(
-        config.MATCH_FUNCTION,
-        {
-            "p_chatbot_id": str(chatbot_id),
-            "query_embedding": query_vec,
-            "match_count": config.SEARCH_CANDIDATES,
-        },
-    ).execute()
+    # 質問でファイルが指定されていれば、その資料ごとに検索する
+    # （全体の上位だけを見ると、他の資料のチャンクで埋まって指定した資料が漏れることがあるため）
+    targets = _target_files(question, _bot_files(chatbot_id))
+    if targets:
+        rows = []
+        for target in targets:
+            rows.extend(_match(chatbot_id, query_vec, target["pdf_id"]))
+    else:
+        rows = _match(chatbot_id, query_vec)
 
-    rows = [r for r in (res.data or []) if r["similarity"] >= MIN_SIMILARITY]
+    # 指定した資料に候補がなければ、他の資料では答えずに「見つからない」とする
     if not rows:
         return []
-
-    # 質問でファイルが指定されていれば、そのファイルに絞る
-    targets = _target_files(question, rows)
-    if targets:
-        rows = [r for r in rows if r["file_name"] in targets]
 
     # 意味の近さ ＋ キーワード一致 ＋ 文書情報の優先
     q_grams = bigrams(question)
@@ -67,8 +86,8 @@ def search(chatbot_id, question, top_k=None):
     # 複数ファイルを比較する質問では、各ファイルの最上位を必ず残す
     guaranteed = []
     if len(targets) > 1:
-        for name in targets:
-            best = next((r for r in rows if r["file_name"] == name), None)
+        for target in targets:
+            best = next((r for r in rows if r["pdf_id"] == target["pdf_id"]), None)
             if best:
                 guaranteed.append(best)
 
