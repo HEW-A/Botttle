@@ -31,16 +31,21 @@ const open = defineModel<boolean>('open', { default: false })
 
 const authStore = useAuthStore()
 const router = useRouter()
+const { showError } = useAppToast()
 const loading = ref(false)
 
+// トップへ移動するのはログアウトできたときだけ。
+// 失敗したとき(API のエラーなど)はログインしたままなので、モーダルを開いたままにしてエラーを知らせる
 async function logout() {
   loading.value = true
   try {
     await authStore.logout()
-  } finally {
-    loading.value = false
     open.value = false
     router.push('/')
+  } catch {
+    showError('ログアウトできませんでした。時間をおいて再度お試しください。')
+  } finally {
+    loading.value = false
   }
 }
 </script>
