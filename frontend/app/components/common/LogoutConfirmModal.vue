@@ -1,29 +1,27 @@
 <!--
-  ログアウトの確認のモーダル。「ログアウトする」を押すとログアウトしてトップページへ移動する。
-  開くのは呼び出し側(v-model:open)。
+  ログアウトの確認のモーダル(「ログアウトしますか？」と、キャンセル/ログアウトするの2つのボタンだけ)。
+  「ログアウトする」を押すとログアウトしてトップページへ移動する。開くのは呼び出し側(v-model:open)。
 -->
 <template>
+  <!-- title は読み上げ用(#content を使うと画面には出ず、ダイアログの名前になる) -->
   <UModal
     v-model:open="open"
     title="ログアウトしますか？"
-    description="もう一度使うときは、ログインし直す必要があります。"
     :dismissible="!loading"
-    :ui="{ content: 'sm:max-w-sm', footer: 'justify-end' }"
+    :ui="{ content: 'sm:max-w-xs' }"
   >
-    <!-- 閉じるボタンの既定のアイコンは外部(Iconify)から取得するため、SVG を直接描く -->
-    <template #close>
-      <UButton color="neutral" variant="ghost" size="sm" square aria-label="閉じる" class="absolute top-4 right-4" :disabled="loading">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M18 6L6 18M6 6l12 12" />
-        </svg>
-      </UButton>
-    </template>
-
-    <template #footer>
-      <UButton variant="ghost" :disabled="loading" @click="open = false">キャンセル</UButton>
-      <UButton :disabled="loading" @click="logout">
-        {{ loading ? 'ログアウト中...' : 'ログアウトする' }}
-      </UButton>
+    <template #content>
+      <!-- UModal の中身は子要素の間に区切り線が付くため、閉じるボタンも同じ要素の中に置く -->
+      <div class="flex flex-col gap-6 px-6 pt-10 pb-6">
+        <CommonModalCloseButton label="キャンセル" :disabled="loading" @click="open = false" />
+        <p class="text-center text-base font-bold text-slate-900">ログアウトしますか？</p>
+        <div class="grid grid-cols-2 gap-3">
+          <UButton variant="outline" block class="justify-center" :disabled="loading" @click="open = false">キャンセル</UButton>
+          <UButton block class="justify-center" :disabled="loading" @click="logout">
+            {{ loading ? 'ログアウト中...' : 'ログアウトする' }}
+          </UButton>
+        </div>
+      </div>
     </template>
   </UModal>
 </template>
