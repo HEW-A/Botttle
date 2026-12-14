@@ -5,6 +5,7 @@ import {
   resolveCreatedBotsTab,
   splitCreatedBots,
   createdBotToProduct,
+  salesRows,
 } from '../../app/utils/createdBot'
 
 const listedBot: CreatedBot = {
@@ -84,5 +85,24 @@ describe('createdBotToProduct', () => {
       username: '太郎',
       category_name: '仕事・キャリア型',
     })
+  })
+})
+
+describe('salesRows', () => {
+  it('出品中のボットを、売れた数が多い順に並べる', () => {
+    const few = { ...listedBot, chatbot_id: 'few', sales_count: 3 }
+    const many = { ...listedBot, chatbot_id: 'many', sales_count: 30 }
+    expect(salesRows([few, many]).map((bot) => bot.chatbot_id)).toEqual(['many', 'few'])
+  })
+
+  it('売れた数が同じなら、APIの順(更新が新しい順)のまま', () => {
+    const first = { ...listedBot, chatbot_id: 'first', sales_count: 0 }
+    const second = { ...listedBot, chatbot_id: 'second', sales_count: 0 }
+    expect(salesRows([first, second]).map((bot) => bot.chatbot_id)).toEqual(['first', 'second'])
+  })
+
+  it('売れたことのない下書きは除き、売れたことのある下書きは残す', () => {
+    const delisted = { ...draftBot, chatbot_id: 'delisted', sales_count: 2 }
+    expect(salesRows([draftBot, delisted]).map((bot) => bot.chatbot_id)).toEqual(['delisted'])
   })
 })
