@@ -1,3 +1,4 @@
+import logging
 import os
 
 from dotenv import load_dotenv
@@ -13,12 +14,14 @@ from products.routes import products_bp
 from categories.routes import categories_bp
 from botarena.routes import botarena_bp
 from cart.routes import cart_bp
+from favorites.routes import favorites_bp
 from listings.routes import listings_bp
 from purchases.routes import purchases_bp
 from reviews.routes import reviews_bp
 from coins.routes import coins_bp
-from users.test import users_bp
+from users.routes import users_bp
 from common.test import common_bp
+
 
 # backend/.env ファイルを読み込み、以降の os.getenv() で値を使えるようにする
 load_dotenv()
@@ -47,6 +50,7 @@ def create_app():
     app.register_blueprint(coins_bp, url_prefix="/api/coins")
     app.register_blueprint(users_bp, url_prefix="/api/users")
     app.register_blueprint(common_bp, url_prefix="/api/common")
+    app.register_blueprint(favorites_bp, url_prefix="/api/favorites")
 
     # 未処理の例外がdebugモードのインタラクティブデバッガー(CORSヘッダーが付かない)に
     # 渡ってしまうのを防ぎ、常にCORSヘッダー付きのJSONエラーを返すようにする
@@ -71,7 +75,22 @@ def create_app():
 
     return app
 
+def warm_up_rag():
+    """
+    RAGの埋め込みモデルを起動時に読み込んでおく。
+    最初のPDFアップロードや質問で、モデルの読み込み（初回はダウンロード）を待たずに済む。
+    失敗してもRAG以外のAPIは使えるよう、ログだけ残して起動を続ける。
+    """
+    try:
+        from rag.embedder import warm_up
+        warm_up()
+    except Exception:
+        logging.getLogger(__name__).exception("RAGのモデルを起動時に読み込めませんでした")
+
 
 if __name__ == "__main__":
     app = create_app()
+    # debug の自動再起動では親プロセスでも実行されるので、実際に動く子プロセスでだけ読み込む
+    if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        warm_up_rag()
     app.run(debug=True, host="127.0.0.1", port=5000)

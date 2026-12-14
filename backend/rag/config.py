@@ -37,6 +37,8 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
 REASONING_EFFORT = os.getenv("RAG_REASONING_EFFORT", "none")
 MAX_OUTPUT_TOKENS = int(os.getenv("RAG_MAX_OUTPUT_TOKENS", "700"))
+# 回答の長さの目安（指示文でモデルに伝える）。MAX_OUTPUT_TOKENS で途中で切れないよう、十分短くしておく
+ANSWER_MAX_CHARS = 500
 
 # Ollama が一度に読めるトークン数（CUDAエラー対策で小さめ。GPUに余裕があれば .env で増やす）
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "4096"))

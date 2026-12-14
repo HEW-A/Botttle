@@ -39,10 +39,12 @@ class FakeLocalModel:
 class FakeSupabase:
     """table().delete()/insert() と rpc() の呼び出しを記録する"""
 
-    def __init__(self, rpc_rows=None, fail_insert_at=None):
+    def __init__(self, rpc_rows=None, fail_insert_at=None, files=None):
         self.inserted = []
         self.deleted = []
         self.rpc_rows = rpc_rows or []
+        self.files = files or []          # bot_pdf の行（ボットの資料の一覧）
+        self.rpc_calls = []
         self.fail_insert_at = fail_insert_at
         self._insert_calls = 0
 
@@ -66,12 +68,19 @@ class FakeSupabase:
 
         query.delete.side_effect = delete
         query.insert.side_effect = insert
+        if name == "bot_pdf":
+            query.select.return_value.eq.return_value.execute.return_value.data = sb.files
         return query
 
     def rpc(self, fn, params):
         self.rpc_called = (fn, params)
+        self.rpc_calls.append((fn, params))
+        rows = self.rpc_rows
+        # 検索関数と同じく、p_pdf_id があればその資料のチャンクだけを返す
+        if params.get("p_pdf_id"):
+            rows = [r for r in rows if r["pdf_id"] == params["p_pdf_id"]]
         res = MagicMock()
-        res.execute.return_value.data = [dict(r) for r in self.rpc_rows]
+        res.execute.return_value.data = [dict(r) for r in rows]
         return res
 
 
@@ -117,6 +126,22 @@ def test_split_text_long_line_is_cut():
 def test_split_text_empty():
     assert chunker.split_text("") == []
     assert chunker.split_text("\n\n  \n") == []
+
+def test_split_text_overlaps_after_long_line():
+    """長い1文を分けたあとも、次のチャンクと重なりがあること"""
+    long_line = "".join(f"{i:04d}" for i in range(500)) + "。"   # 2001文字の1文
+    text = long_line + "\n" + "続きの文章です。" * 40
+    chunks = chunker.split_text(text)
+    pieces = chunker.split_long(long_line)
+    after = chunks[len(pieces)]
+    assert after.startswith(pieces[-1][-chunker.OVERLAP:])
+    assert all(len(c) <= chunker.CHUNK_MAX for c in chunks)
+
+def test_split_sentences_keeps_numbered_items_and_abbreviations():
+    assert chunker.split_sentences("1. 電源を入れる") == ["1. 電源を入れる"]
+    assert chunker.split_sentences("Set No. 5 to on") == ["Set No. 5 to on"]
+    assert chunker.split_sentences("Use v1.2 here") == ["Use v1.2 here"]
+    assert chunker.split_sentences("It works. Then stop.") == ["It works.", "Then stop."]
 
 
 def test_japanese_wrapped_lines_join_without_space():
@@ -234,9 +259,13 @@ def test_ingest_pdf_rejects_bad_pdf():
 
 def _row(chunk_id, file_name, content, similarity, page=1, is_doc_info=False):
     return {
-        "chunk_id": chunk_id, "pdf_id": "p", "file_name": file_name, "page": page,
+        "chunk_id": chunk_id, "pdf_id": f"pdf-{file_name}", "file_name": file_name, "page": page,
         "content": content, "is_doc_info": is_doc_info, "similarity": similarity,
     }
+
+
+def _files(*names):
+    return [{"pdf_id": f"pdf-{name}", "file_name": name} for name in names]
 
 
 def test_search_prioritizes_doc_info_for_title_questions():
@@ -258,10 +287,44 @@ def test_search_filters_by_file_name_in_question():
         _row("a", "a.pdf", "内容A", 0.9),
         _row("b", "b.pdf", "内容B", 0.5),
     ]
-    with patch.object(retriever, "get_supabase", return_value=FakeSupabase(rpc_rows=rows)):
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
         result = retriever.search("bot-1", "b.pdf について教えて")
 
     assert [r["chunk_id"] for r in result] == ["b"]
+    # 指定した資料だけを検索している
+    assert sb.rpc_called[1]["p_pdf_id"] == "pdf-b.pdf"
+
+
+def test_search_finds_named_file_even_if_others_fill_top_candidates():
+    """他の資料のチャンクが上位を埋めていても、質問で指定した資料から探すこと"""
+    rows = [_row(f"a{i}", "a.pdf", "内容A", 0.9) for i in range(config.SEARCH_CANDIDATES)]
+    rows.append(_row("b", "b.pdf", "内容B", 0.1))
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        result = retriever.search("bot-1", "b.pdf について教えて")
+
+    assert [r["chunk_id"] for r in result] == ["b"]
+
+
+def test_search_returns_nothing_when_named_file_has_no_chunks():
+    """指定した資料に候補がなければ、他の資料の内容で答えないこと"""
+    rows = [_row("a", "a.pdf", "内容A", 0.9)]
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        assert retriever.search("bot-1", "b.pdf について教えて") == []
+
+
+def test_search_compares_each_named_file():
+    """複数の資料を指定したら、資料ごとに検索して、それぞれの最上位を残すこと"""
+    rows = [_row(f"a{i}", "a.pdf", "内容A", 0.9) for i in range(20)]
+    rows.append(_row("b", "b.pdf", "内容B", 0.1))
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        result = retriever.search("bot-1", "a.pdf と b.pdf を比べて")
+
+    assert {c[1]["p_pdf_id"] for c in sb.rpc_calls} == {"pdf-a.pdf", "pdf-b.pdf"}
+    assert "b" in [r["chunk_id"] for r in result]
 
 
 def test_fit_context_skips_too_long_chunk(monkeypatch):
@@ -344,6 +407,20 @@ def test_ollama_connection_error(monkeypatch):
         with pytest.raises(llm.LLMError):
             llm.generate_answer("質問", "資料")
 
+def test_empty_answer_is_an_error(monkeypatch):
+    """空の回答は、回答として返さずにエラーにすること（会話の履歴に保存しないため）"""
+    monkeypatch.setattr(llm, "LLM_PROVIDER", "ollama")
+    empty = _response(200, {"message": {"content": ""}, "prompt_eval_count": 10,
+                            "eval_count": 0, "done_reason": "stop"})
+
+    with patch.object(llm.requests, "post", return_value=empty):
+        with pytest.raises(llm.LLMError):
+            llm.generate_answer("質問", "資料")
+
+def test_system_prompt_asks_for_short_answer():
+    """出力の上限で途中で切れないよう、指示文で回答の長さを伝えていること"""
+    assert f"{config.ANSWER_MAX_CHARS}文字以内" in llm.SYSTEM_PROMPT
+
 
 def test_openai_omits_reasoning_when_empty(monkeypatch):
     monkeypatch.setattr(llm, "LLM_PROVIDER", "openai")
@@ -358,3 +435,18 @@ def test_openai_omits_reasoning_when_empty(monkeypatch):
 
     assert "reasoning" not in client.responses.create.call_args.kwargs
     assert result["answer"] == "はい" and result["cost_yen"] > 0
+
+def test_save_turn_inserts_question_and_answer_together(monkeypatch):
+    """質問と回答を1回の insert で保存し、回答のほうが後の時刻になること"""
+    from rag import history
+    sb = MagicMock()
+    monkeypatch.setattr(history, "get_supabase", lambda: sb)
+
+    history.save_turn("conv-1", "質問", "回答")
+
+    sb.table.assert_called_once_with("messages")
+    sb.table.return_value.insert.assert_called_once()
+    rows = sb.table.return_value.insert.call_args.args[0]
+    assert [r["role"] for r in rows] == ["user", "ai"]
+    assert [r["content"] for r in rows] == ["質問", "回答"]
+    assert rows[0]["created_at"] < rows[1]["created_at"]

@@ -40,9 +40,14 @@ def join_wrapped_lines(text):
     return "\n".join(lines)
 
 
+# 英文のピリオドで切る。「1. 電源」「No. 5」「v1.2」などの途中では切らないよう、
+# ピリオドの前が数字以外の2文字、後ろが空白＋大文字（または括弧・引用符）のときだけ切る
+EN_SENTENCE_END = r"(?<=[^\d\s.][^\d\s.]\.)\s+(?=[A-Z\"'(\[])"
+
+
 def split_sentences(text):
     text = join_wrapped_lines(text)
-    parts = re.split(r"(?<=[。！？!?])|(?<=\.)\s+|\n+", text)
+    parts = re.split(r"(?<=[。！？!?])|" + EN_SENTENCE_END + r"|\n+", text)
     return [part.strip() for part in parts if part and part.strip()]
 
 
@@ -96,8 +101,11 @@ def split_text(text):
     for unit in units:
         if len(unit) > CHUNK_MAX:
             flush()
-            chunks.extend(split_long(unit))
-            current, overlap_count = [], 0
+            pieces = split_long(unit)
+            chunks.extend(pieces)
+            # 次のチャンクの頭に、最後の断片の末尾を重ねる
+            current = take_overlap([pieces[-1]])
+            overlap_count = len(current)
             continue
 
         if joined_length(current + [unit]) > CHUNK_MAX:

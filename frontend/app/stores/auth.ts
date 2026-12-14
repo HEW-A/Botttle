@@ -13,7 +13,17 @@ export const useAuthStore = defineStore('auth', () => {
     return useRuntimeConfig().public.apiBase
   }
 
+  // カートのstoreは作るときに Nuxt のコンテキストを使うため、各アクションの最初(await より前)で取る
+  // (カートのstoreもこのstoreを使うので、このstoreを作る段階では呼ばない)
+
+  // ログインしたユーザーのカートを取得する。失敗してもログイン自体は成功しているので、エラーにはしない
+  // (カート画面を開いたときに取り直し、エラーはそこでトーストに出す)
+  function loadCart(cartStore: ReturnType<typeof useCartStore>) {
+    cartStore.fetch().catch(() => {})
+  }
+
   async function login(userId: string, password: string) {
+    const cartStore = useCartStore()
     const result = await $fetch<AuthUser>('/api/auth/login', {
       baseURL: apiBase(),
       method: 'POST',
@@ -25,9 +35,11 @@ export const useAuthStore = defineStore('auth', () => {
       username: result.username,
       email: result.email,
     }
+    loadCart(cartStore)
   }
 
   async function signup(userId: string, username: string, password: string, email?: string) {
+    const cartStore = useCartStore()
     await $fetch('/api/auth/signup', {
       baseURL: apiBase(),
       method: 'POST',
@@ -35,15 +47,19 @@ export const useAuthStore = defineStore('auth', () => {
       body: { user_id: userId, username, password, email: email || undefined },
     })
     await fetchMe()
+    if (isLoggedIn.value) loadCart(cartStore)
   }
 
+  // ログアウトしたら、前のユーザーのカートが見えないようにカートのstoreも空にする
   async function logout() {
+    const cartStore = useCartStore()
     await $fetch('/api/auth/logout', {
       baseURL: apiBase(),
       method: 'POST',
       credentials: 'include',
     })
     user.value = null
+    cartStore.reset()
   }
 
   // Cookieのaccess_tokenからログイン状態を復元する(アプリ起動時などに呼ぶ想定)
