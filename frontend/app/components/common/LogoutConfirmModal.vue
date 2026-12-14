@@ -11,7 +11,9 @@
     :ui="{ content: 'sm:max-w-xs' }"
   >
     <template #content>
-      <div class="flex flex-col gap-6 px-6 py-7">
+      <!-- UModal の中身は子要素の間に区切り線が付くため、閉じるボタンも同じ要素の中に置く -->
+      <div class="flex flex-col gap-6 px-6 pt-10 pb-6">
+        <CommonModalCloseButton label="キャンセル" :disabled="loading" @click="open = false" />
         <p class="text-center text-base font-bold text-slate-900">ログアウトしますか？</p>
         <div class="grid grid-cols-2 gap-3">
           <UButton variant="outline" block class="justify-center" :disabled="loading" @click="open = false">キャンセル</UButton>
