@@ -46,24 +46,33 @@ cp .env.example .env
 
 ### マイグレーションの適用
 
-RAG とチャット機能を使うには、次のマイグレーションを Supabase に適用してください。
+`supabase/migrations/` 配下のマイグレーションを、**古いものから順にすべて適用**してください。
+後のマイグレーションは前のマイグレーションで作ったテーブルを前提にしているため、一部だけ適用すると失敗します。
 
-- `supabase/migrations/20261212000000_create_bot_chunk.sql`（pgvector 拡張・`bot_chunk` テーブル・検索関数）
-- `supabase/migrations/20261212000001_add_conversation_summary.sql`（会話履歴の要約列・索引）
+**ローカルの Supabase を使う場合**
 
 ```bash
-supabase db push
+supabase start          # ローカルの Supabase を起動
+supabase migration up   # まだ適用していないマイグレーションを順番に適用する
 ```
 
-> **注意（ローカルの Supabase を使う場合）**：上の 2 本だけでなく、`supabase/migrations/` 配下の**すべてのマイグレーションを一旦適用する**必要があります。
-> （`bot_chunk` は `chatbot` / `bot_pdf` テーブルを、要約列の追加は `conversations` / `messages` テーブルを前提にしているため、それより前のマイグレーションが適用されていないと失敗します）
+うまく適用できない場合は、DBを作り直してすべて適用し直します（ローカルDBのデータはすべて消えます）。
+
+```bash
+supabase db reset
+```
+
+**リモート（共有）の Supabase を使う場合**
+
+```bash
+supabase db push        # まだ適用していないマイグレーションを順番に適用する
+```
+
+> RAG とチャット機能で追加したマイグレーションは次の 2 本です。既存の環境を更新するときの確認に使ってください。
 >
-> ```bash
-> supabase start      # ローカルの Supabase を起動
-> supabase db reset   # ローカルDBを作り直し、migrations/ 配下をすべて順番に適用する
-> ```
->
-> `supabase db reset` はローカルDBのデータをすべて消すので注意してください。
+> - `20261212000000_create_bot_chunk.sql`（pgvector 拡張・`bot_chunk` テーブル・検索関数）
+> - `20261212000001_add_conversation_summary.sql`（会話履歴の要約列・索引）
+
 
 ### ローカルで動かす場合（既定）
 
