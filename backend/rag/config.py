@@ -57,9 +57,6 @@ CHAT_OUTPUT_USD_PER_M = 0.50
 EMBED_USD_PER_M = 0.02
 USD_JPY = float(os.getenv("RAG_USD_JPY", "158"))
 
-# ===== 保存 =====
-INSERT_BATCH_SIZE = 200            # bot_chunk へ一度に保存する件数
-
 # ===== 検索 =====
 SEARCH_CANDIDATES = 40             # DBから取得する候補数
 TOP_K = 8                          # LLMに渡すチャンク数の目安

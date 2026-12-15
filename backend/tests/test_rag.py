@@ -39,14 +39,13 @@ class FakeLocalModel:
 class FakeSupabase:
     """table().delete()/insert() と rpc() の呼び出しを記録する"""
 
-    def __init__(self, rpc_rows=None, fail_insert_at=None, files=None):
+    def __init__(self, rpc_rows=None, fail_replace=False, files=None):
         self.inserted = []
         self.deleted = []
         self.rpc_rows = rpc_rows or []
         self.files = files or []          # bot_pdf の行（ボットの資料の一覧）
         self.rpc_calls = []
-        self.fail_insert_at = fail_insert_at
-        self._insert_calls = 0
+        self.fail_replace = fail_replace
 
     def table(self, name):
         sb = self
@@ -60,11 +59,7 @@ class FakeSupabase:
             return q
 
         def insert(rows):
-            sb._insert_calls += 1
-            if sb.fail_insert_at == sb._insert_calls:
-                raise RuntimeError("insert failed")
             sb.inserted.extend(rows)
-            return MagicMock()
 
         query.delete.side_effect = delete
         query.insert.side_effect = insert
@@ -75,6 +70,13 @@ class FakeSupabase:
     def rpc(self, fn, params):
         self.rpc_called = (fn, params)
         self.rpc_calls.append((fn, params))
+        if fn == "replace_pdf_chunks":
+            if self.fail_replace:
+                raise RuntimeError("replace failed")
+            # DB 関数と同じく、古いチャンクを消してから新しいチャンクを保存する
+            self.deleted.append(("bot_chunk", "pdf_id", params["p_pdf_id"]))
+            self.inserted.extend(params["p_rows"])
+            return MagicMock()
         rows = self.rpc_rows
         # 検索関数と同じく、p_pdf_id があればその資料のチャンクだけを返す
         if params.get("p_pdf_id"):
@@ -82,7 +84,6 @@ class FakeSupabase:
         res = MagicMock()
         res.execute.return_value.data = [dict(r) for r in rows]
         return res
-
 
 @pytest.fixture(autouse=True)
 def fake_model():
@@ -233,19 +234,32 @@ def test_ingest_pdf_saves_rows_with_page_numbers(tmp_path):
         assert r["embedding_model"] == config.EMBED_MODEL
 
 
-def test_ingest_pdf_cleans_up_when_insert_fails(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "INSERT_BATCH_SIZE", 1)
+def test_ingest_pdf_replaces_chunks_in_one_db_call(tmp_path):
+    """古いチャンクの削除と新しいチャンクの保存を、DB 関数1回でまとめて行うこと"""
     path = tmp_path / "memo.txt"
     path.write_text("これはテキストファイルの本文です。" * 5, encoding="utf-8")
-    sb = FakeSupabase(fail_insert_at=2)
+    sb = FakeSupabase()
+
+    with patch.object(service, "get_supabase", return_value=sb):
+        result = service.ingest_pdf("bot-1", "pdf-1", path.read_bytes(), "memo.txt")
+
+    assert [fn for fn, _ in sb.rpc_calls] == ["replace_pdf_chunks"]
+    params = sb.rpc_calls[0][1]
+    assert params["p_pdf_id"] == "pdf-1"
+    assert len(params["p_rows"]) == result["chunks"]
+
+
+def test_ingest_pdf_does_not_delete_old_chunks_when_save_fails(tmp_path):
+    """保存に失敗しても、Python 側で古いチャンクを消さないこと（DB 関数の中で取り消されて残る）"""
+    path = tmp_path / "memo.txt"
+    path.write_text("これはテキストファイルの本文です。" * 5, encoding="utf-8")
+    sb = FakeSupabase(fail_replace=True)
 
     with patch.object(service, "get_supabase", return_value=sb):
         with pytest.raises(RuntimeError):
             service.ingest_pdf("bot-1", "pdf-1", path.read_bytes(), "memo.txt")
 
-    # 最初の削除 + 失敗後の後片付けの削除
-    assert sb.deleted == [("bot_chunk", "pdf_id", "pdf-1")] * 2
-
+    assert sb.deleted == []
 
 def test_ingest_pdf_rejects_bad_pdf():
     with patch.object(service, "get_supabase", return_value=FakeSupabase()):

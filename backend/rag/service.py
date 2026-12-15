@@ -88,20 +88,10 @@ def ingest_pdf(chatbot_id, pdf_id, file_bytes, file_name):
         r["embedding_model"] = config.EMBED_MODEL   # どのモデルで作ったか（再取り込みの判定用）
 
     # ---- 保存 ----
-    sb = get_supabase()
-    sb.table("bot_chunk").delete().eq("pdf_id", str(pdf_id)).execute()
-    try:
-        for start in range(0, len(rows), config.INSERT_BATCH_SIZE):
-            sb.table("bot_chunk").insert(
-                rows[start:start + config.INSERT_BATCH_SIZE]
-            ).execute()
-    except Exception:
-        # 途中まで保存されたチャンクが残ると検索結果が中途半端になるので消しておく
-        try:
-            delete_pdf_chunks(pdf_id)
-        except Exception:
-            logger.exception("[ingest] 途中まで保存したチャンクの削除に失敗")
-        raise
+    # 古いチャンクの削除と新しいチャンクの保存を、DB 関数の中でまとめて行う。
+    # 途中で失敗したら削除も取り消されて、それまでのチャンクが残る。
+    # 同じPDFの取り込みが同時に呼ばれても、DB 関数が1つずつ順番に行う。
+    get_supabase().rpc("replace_pdf_chunks", {"p_pdf_id": str(pdf_id), "p_rows": rows}).execute()
 
     return {
         "pdf_id": str(pdf_id),
