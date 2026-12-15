@@ -236,8 +236,9 @@ def test_chat_starts_and_continues_conversation(db):
         {"role": "user", "content": "この製品は防水？"},
         {"role": "assistant", "content": "防水です"},
     ]
-    # 検索には直前の質問もつなげる
-    assert search.call_args.args[1] == "それはいくら？\nこの製品は防水？"
+    # 検索には今回の質問と直前の質問を別々に渡す（ファイル指定は今回の質問を優先するため）
+    assert search.call_args.args[1] == "それはいくら？"
+    assert search.call_args.kwargs["previous"] == "この製品は防水？"
     assert [m["content"] for m in history.list_messages(cid)] == [
         "この製品は防水？", "防水です", "それはいくら？", "1万円です",
     ]
