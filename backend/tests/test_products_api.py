@@ -55,11 +55,19 @@ def _db_row(**overrides):
     return row
 
 
-def _get(client, url, rows=()):
-    """supabase をモックにしてGETし、(レスポンス, クエリ, db) を返す"""
+# get_product_reviews が返す値(平均・件数・レビューの行)。詳細では p_limit = 0 なので行は空
+RATING_SUMMARY = {"rating_avg": 4.3, "review_count": 4, "reviews": []}
+
+
+def _get(client, url, rows=(), summary=RATING_SUMMARY):
+    """
+    supabase をモックにして詳細をGETし、(レスポンス, クエリ, db) を返す。
+    summary は get_product_reviews(db.rpc)の戻り値。出品中でない商品では null(None)が返る。
+    """
     with patch("products.routes.supabase") as db:
         query = _chain(list(rows))
         db.table.return_value = query
+        db.rpc.return_value.execute.return_value = _db_result(summary)
         response = client.get(url)
     return response, query, db
 
@@ -440,8 +448,10 @@ def test_get_product_returns_item(client):
 
 
 def test_get_product_returns_404_when_not_found(client):
-    response, _, _ = _get(client, "/api/products/00000000-0000-0000-0000-000000000000")
+    response, _, db = _get(client, "/api/products/00000000-0000-0000-0000-000000000000")
 
+    # 商品が見つからなければ、評価の集計は取りに行かない
+    db.rpc.assert_not_called()
     assert response.status_code == 404
     assert response.get_json()["error"] == "商品が見つかりません"
 
@@ -450,6 +460,7 @@ def test_get_product_returns_400_for_invalid_id(client):
     response, _, db = _get(client, "/api/products/abc")
 
     db.table.assert_not_called()
+    db.rpc.assert_not_called()
     assert response.status_code == 400
     assert response.get_json()["error"] == "無効なchatbot_idです"
 
@@ -463,16 +474,79 @@ def test_get_product_returns_400_for_invalid_id(client):
     ],
 )
 def test_get_product_normalizes_chatbot_id(client, raw_id):
-    response, query, _ = _get(client, f"/api/products/{raw_id}", [_db_row()])
+    response, query, db = _get(client, f"/api/products/{raw_id}", [_db_row()])
 
     assert query.eq.call_args_list[-1] == call("chatbot_id", CHATBOT_ID)
+    # 評価の集計にも、正規化したIDを渡す
+    assert db.rpc.call_args.args[1]["p_chatbot_id"] == CHATBOT_ID
     assert response.status_code == 200
 
 
-def test_get_product_does_not_return_stats(client):
-    # 集計の項目は一覧・検索だけで返す
+# ============================================================
+# 詳細: 評価(rating_avg / review_count)
+# ============================================================
+
+
+def test_get_product_returns_rating_summary(client):
+    response, _, db = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()])
+
+    # レビュー欄と同じ関数で集計し、レビューの行は取らない(p_limit = 0)
+    db.rpc.assert_called_once_with(
+        "get_product_reviews",
+        {"p_chatbot_id": CHATBOT_ID, "p_limit": 0, "p_offset": 0},
+    )
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["rating_avg"] == 4.3
+    assert body["review_count"] == 4
+
+
+def test_get_product_returns_exactly_product_and_rating_fields(client):
+    # 一覧と違い、詳細では purchase_count を返さない
     response, _, _ = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()])
 
+    assert set(response.get_json()) == {
+        "chatbot_id",
+        "bot_name",
+        "price",
+        "description",
+        "thumbnail_url",
+        "category_id",
+        "username",
+        "category_name",
+        "rating_avg",
+        "review_count",
+    }
+
+
+def test_get_product_passes_rating_values_through(client):
+    # 丸め(小数1桁)は関数側で済んでいる。値をそのまま返す
+    summary = {"rating_avg": 4.0, "review_count": 1204, "reviews": []}
+    response, _, _ = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()], summary=summary)
+
     body = response.get_json()
-    for field in ("purchase_count", "review_count", "rating_avg"):
-        assert field not in body
+    assert body["rating_avg"] == 4.0
+    assert body["review_count"] == 1204
+
+
+def test_get_product_returns_null_rating_when_no_reviews(client):
+    summary = {"rating_avg": None, "review_count": 0, "reviews": []}
+    response, _, _ = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()], summary=summary)
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["rating_avg"] is None
+    assert body["review_count"] == 0
+
+
+def test_get_product_returns_product_with_empty_rating_when_summary_is_null(client):
+    # 商品を取ってから集計するまでの間に出品が止まるなどで、関数が null を返しても、
+    # 商品は返し、評価は「なし」(null と 0)にする
+    response, _, _ = _get(client, f"/api/products/{CHATBOT_ID}", [_db_row()], summary=None)
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["bot_name"] == "テストボット"
+    assert body["rating_avg"] is None
+    assert body["review_count"] == 0

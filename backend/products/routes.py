@@ -66,7 +66,8 @@ PRODUCT_FIELDS = (
 )
 
 
-# 一覧・検索だけで返す集計の項目(詳細では返さない)
+# 一覧・検索で返す集計の項目。詳細では、このうち review_count と rating_avg だけを返す
+# (purchase_count は返さない。詳細の項目は get_product の中で足している)
 STATS_FIELDS = ("purchase_count", "review_count", "rating_avg")
 LIST_FIELDS = PRODUCT_FIELDS + STATS_FIELDS
 
@@ -144,6 +145,24 @@ def _listed_products_query():
     )
 
 
+def _rating_summary(chatbot_id):
+    """
+    商品の★の平均と件数を (rating_avg, review_count) で返す。
+    商品のレビュー一覧(reviews/routes.py)と同じDB関数 get_product_reviews を使うので、
+    数え方(退会した購入者は数えない・コメントがなくても数える)と丸め方(小数1桁の四捨五入)が、
+    一覧のカード(list_products)・レビュー欄と同じになる。
+    p_limit = 0 なので、レビューの行は取らず、平均と件数だけを受け取る。
+    関数は、出品中でない・出品者が退会済みの商品なら null を返す。
+    その場合や、レビューが1件もない場合は (None, 0) を返す。
+    """
+    response = supabase.rpc(
+        "get_product_reviews",
+        {"p_chatbot_id": chatbot_id, "p_limit": 0, "p_offset": 0},
+    ).execute()
+    summary = response.data or {}
+    return summary.get("rating_avg"), summary.get("review_count", 0)
+
+
 @products_bp.route("")
 def list_products():
     limit = _parse_int(request.args.get("limit"), DEFAULT_LIMIT)
@@ -217,4 +236,11 @@ def get_product(chatbot_id):
     if not response.data:
         return jsonify({"error": "商品が見つかりません"}), 404
 
-    return jsonify(_to_product(response.data[0]))
+    rating_avg, review_count = _rating_summary(normalized_id)
+    return jsonify(
+        {
+            **_to_product(response.data[0]),
+            "rating_avg": rating_avg,
+            "review_count": review_count,
+        }
+    )
