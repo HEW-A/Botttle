@@ -2,7 +2,6 @@ import re
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
-from postgrest.exceptions import APIError
 
 from common.auth_helper import get_current_user
 from common.supabase_client import supabase
@@ -271,18 +270,13 @@ def update_profile(user_id):
     if error:
         return jsonify({"error": error}), 400
 
-    try:
-        response = (
-            supabase.table("users")
-            .update(values)
-            .eq("user_id", user_id)
-            .eq("is_withdrawn", False)
-            .execute()
-        )
-    except APIError as exception:
-        if getattr(exception, "code", None) == "23505":
-            return jsonify({"error": "この表示名は既に使用されています"}), 409
-        raise
+    response = (
+        supabase.table("users")
+        .update(values)
+        .eq("user_id", user_id)
+        .eq("is_withdrawn", False)
+        .execute()
+    )
 
     if not response.data:
         return jsonify({"error": "ユーザーが見つかりません"}), 404
