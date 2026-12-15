@@ -1,7 +1,25 @@
-// バックエンドの「購入履歴API」が返すJSONの型
-// (backend/purchases/routes.py の _to_purchase に対応)
+// 購入・購入履歴APIが返すJSONの型
 
 import type { Product } from './product'
+
+/** GET /api/coins/balance */
+export interface CoinBalanceResponse {
+  balance: number
+}
+
+/** POST /api/purchases/cart が返す購入1件分 */
+export interface PurchasedItem {
+  purchase_id: string
+  chatbot_id: string
+  price: number
+}
+
+/** POST /api/purchases/cart */
+export interface CartPurchaseResponse {
+  purchases: PurchasedItem[]
+  total: number
+  balance: number
+}
 
 /** 購入したボットに付けたレビュー。まだ書いていなければ null */
 export interface PurchaseReview {

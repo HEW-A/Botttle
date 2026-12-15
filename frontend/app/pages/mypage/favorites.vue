@@ -57,7 +57,7 @@
           class="absolute top-2 right-2 z-10 flex size-10 items-center justify-center bg-white/90 text-amber-500 transition-colors hover:bg-white hover:text-amber-600 disabled:opacity-60"
           :aria-label="`${item.bot_name}をお気に入りから外す`"
           title="お気に入りから外す"
-          :disabled="removingIds.has(item.chatbot_id)"
+          :disabled="favoriteStore.isPending(item.chatbot_id)"
           @click="remove(item)"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -89,21 +89,16 @@ useHead({ title: 'お気に入り | botttle' })
 const config = useRuntimeConfig()
 const { showSuccess, showError } = useAppToast()
 
+// 解除はお気に入りの store(stores/favorite.ts)に任せる。
+// store の一覧(ID だけ)も更新されるので、商品ページの☆とずれない。
+// 404(既に外れている)は成功、401(ログイン切れ)はログイン画面への移動まで store が扱う
+const favoriteStore = useFavoriteStore()
+
 const favorites = ref<FavoriteItem[] | null>(null)
 const loadError = ref('')
-const removingIds = ref(new Set<string>())
 
 function errorMessageOf(error: unknown): string | undefined {
   return (error as { data?: { error?: string } } | null)?.data?.error
-}
-
-function statusCodeOf(error: unknown): number | undefined {
-  const e = error as { statusCode?: number; status?: number } | null
-  return e?.statusCode ?? e?.status
-}
-
-function dropFromList(chatbotId: string) {
-  favorites.value = favorites.value?.filter((favorite) => favorite.chatbot_id !== chatbotId) ?? null
 }
 
 async function load() {
@@ -120,25 +115,15 @@ async function load() {
 }
 
 async function remove(item: FavoriteItem) {
-  if (removingIds.value.has(item.chatbot_id)) return
-  removingIds.value.add(item.chatbot_id)
+  if (favoriteStore.isPending(item.chatbot_id)) return
   try {
-    await $fetch(`/api/favorites/${item.chatbot_id}`, {
-      baseURL: config.public.apiBase,
-      method: 'DELETE',
-      credentials: 'include',
-    })
-    dropFromList(item.chatbot_id)
+    await favoriteStore.remove(item.chatbot_id)
+    favorites.value = favorites.value?.filter((favorite) => favorite.chatbot_id !== item.chatbot_id) ?? null
     showSuccess(`「${item.bot_name}」をお気に入りから外しました`)
   } catch (error) {
-    // 別のタブなどで既に外していたときは、一覧から消すだけにする
-    if (statusCodeOf(error) === 404) {
-      dropFromList(item.chatbot_id)
-      return
-    }
-    showError(errorMessageOf(error) || 'お気に入りから外せませんでした。時間をおいて再度お試しください。')
-  } finally {
-    removingIds.value.delete(item.chatbot_id)
+    // 401 のときは store がログイン画面へ移すので、トーストは出さない
+    if (getErrorStatus(error) === 401) return
+    showError(favoriteErrorMessage(error))
   }
 }
 
