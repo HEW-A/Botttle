@@ -64,6 +64,7 @@ def _get(client, url, rows=(), purchase_count=0):
 
         # 購入数を取得するためのモック
         purchase_query = _chain([])
+        db.purchase_query = purchase_query
         purchase_result = _db_result([])
         purchase_result.count = purchase_count
         purchase_query.execute.return_value = purchase_result
@@ -481,7 +482,7 @@ def test_get_product_normalizes_chatbot_id(client, raw_id):
     assert response.status_code == 200
 
 def test_get_product_returns_purchase_count(client):
-    response, _, _ = _get(
+    response, _, db = _get(
         client,
         f"/api/products/{CHATBOT_ID}",
         [_db_row()],
@@ -490,4 +491,8 @@ def test_get_product_returns_purchase_count(client):
 
     assert response.status_code == 200
     assert response.get_json()["purchase_count"] == 12
-    
+
+    # purchasesテーブルはchatbot_idだけで絞り込む
+    db.purchase_query.eq.assert_called_once_with(
+        "chatbot_id", CHATBOT_ID
+    )
