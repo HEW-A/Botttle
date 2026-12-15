@@ -18,6 +18,7 @@ const listedBot: CreatedBot = {
   is_listed: true,
   updated_at: '2026-12-05T00:00:00+00:00',
   sales_count: 12,
+  purchase_count: 12,
 }
 
 const draftBot: CreatedBot = {
@@ -84,6 +85,7 @@ describe('createdBotToProduct', () => {
       category_id: 1,
       username: '太郎',
       category_name: '仕事・キャリア型',
+      purchase_count: 12,
     })
   })
 })

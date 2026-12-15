@@ -11,6 +11,8 @@ const baseProduct: Product = {
   category_id: 1,
   username: 'sapo_lab',
   category_name: 'カスタマーサポート型',
+  seller: 'sapo_lab',
+  purchaseCount: 12,
 }
 
 describe('formatPrice', () => {

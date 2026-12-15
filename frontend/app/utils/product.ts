@@ -19,5 +19,6 @@ export function toProductCard(product: Product): ProductCard {
     thumbnailUrl: product.thumbnail_url,
     description: product.description,
     seller: product.username,
+    purchaseCount: product.purchase_count,
   }
 }

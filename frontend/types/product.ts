@@ -13,6 +13,7 @@ export interface Product {
   /** 出品者のユーザー名 */
   username: string | null
   category_name: string | null
+  purchase_count: number
 }
 
 /** ランキングの種類。GET /api/products/ranking の sort */
@@ -37,7 +38,7 @@ export interface Category {
   category_id: number
   category_name: string
   /** 出品中(出品者が退会していない)の商品数 */
-  product_count: number
+  purchase_count: number
 }
 
 /** 商品カード(ホーム画面の一覧)に表示する値 */
@@ -51,8 +52,11 @@ export interface ProductCard {
   /** 表示用に整形した価格(例: "12,000 BC") */
   priceLabel: string
   thumbnailUrl: string | null
-  /** 商品の説明文。未設定なら null */
+  /** 商品の説明文
+   * 。未設定なら null */
   description: string | null
   /** 出品者のユーザー名。未設定なら null */
   seller: string | null
+  /** 購入された回数 */
+  purchaseCount: number
 }

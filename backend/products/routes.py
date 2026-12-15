@@ -217,4 +217,21 @@ def get_product(chatbot_id):
     if not response.data:
         return jsonify({"error": "商品が見つかりません"}), 404
 
-    return jsonify(_to_product(response.data[0]))
+    
+    # 商品情報を辞書に変換する
+    product = _to_product(response.data[0])
+
+    # この商品の購入数を取得する
+    # is_deleted=True の購入履歴も購入数に含める
+    purchase_response = (
+        supabase.table("purchases")
+        .select("chatbot_id", count="exact", head=True)
+        .eq("chatbot_id", normalized_id)
+        .execute()
+    )
+
+    # 購入数を追加する（購入履歴が0件なら0）
+    # purchase_count は詳細でも別に集計して返す
+    product["purchase_count"] = purchase_response.count or 0
+
+    return jsonify(product)
