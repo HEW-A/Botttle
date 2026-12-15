@@ -48,3 +48,16 @@ export function createdBotToProduct(bot: CreatedBot, username: string): Product 
     category_name: bot.category_name,
   }
 }
+
+/**
+ * 売上・出品履歴に並べるボット。
+ * 出品中のボットと、出品をやめた(下書きに戻した)が売れたことのあるボットを、売れた数が多い順に返す。
+ * 売れた数が同じなら、API の順(更新が新しい順)のまま。
+ */
+export function salesRows(bots: CreatedBot[]): CreatedBot[] {
+  return bots
+    .filter((bot) => bot.is_listed || bot.sales_count > 0)
+    .map((bot, index) => ({ bot, index }))
+    .sort((a, b) => b.bot.sales_count - a.bot.sales_count || a.index - b.index)
+    .map(({ bot }) => bot)
+}
