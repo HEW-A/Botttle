@@ -46,5 +46,6 @@ export function createdBotToProduct(bot: CreatedBot, username: string): Product 
     category_id: bot.category_id,
     username,
     category_name: bot.category_name,
+    purchase_count: bot.sales_count,
   }
 }

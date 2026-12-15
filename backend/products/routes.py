@@ -231,6 +231,7 @@ def get_product(chatbot_id):
     )
 
     # 購入数を追加する（購入履歴が0件なら0）
+    # purchase_count は詳細でも別に集計して返す
     product["purchase_count"] = purchase_response.count or 0
 
     return jsonify(product)
