@@ -135,13 +135,9 @@ def _validate_question(question):
     return question
 
 
-def _search_query(question, past):
-    """
-    検索に使う文。「それはいくら？」のような続きの質問でも資料が見つかるように、
-    直前のユーザーの質問もつなげる（今回の質問を先に置き、長すぎる分は後ろが切られる）
-    """
-    previous = next((m["content"] for m in reversed(past or []) if m["role"] == "user"), "")
-    return f"{question}\n{previous}" if previous else question
+def _previous_question(past):
+    """直前のユーザーの質問（なければ空文字）"""
+    return next((m["content"] for m in reversed(past or []) if m["role"] == "user"), "")
 
 
 def ask(chatbot_id, question, history=None, summary=""):
@@ -156,7 +152,7 @@ def ask(chatbot_id, question, history=None, summary=""):
     question = _validate_question(question)
 
     # LLM に実際に渡したチャンクだけを出典として返す
-    chunks = fit_context(search(chatbot_id, _search_query(question, history)))
+    chunks = fit_context(search(chatbot_id, question, previous=_previous_question(history)))
 
     # 検索結果が0件のときは context が空になり、generate_answer は LLM を呼ばずに返す
     result = generate_answer(

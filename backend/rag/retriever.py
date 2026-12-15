@@ -33,10 +33,22 @@ def _bot_files(chatbot_id):
     return res.data or []
 
 
-def _target_files(question, files):
-    """質問に書かれたファイル名（複数可）の資料を、ボットの資料全体から見つける"""
-    q = question.lower()
-    return [f for f in files if f["file_name"] and f["file_name"].lower() in q]
+def _target_files(text, files):
+    """
+    文に書かれたファイル名（複数可）の資料を、ボットの資料全体から見つける。
+    ・ファイル名の前後が英数字などに続いていたら、別の名前の一部とみなして選ばない
+    ・長いファイル名から順に探し、見つかった部分は消してから短いファイル名を探す
+      （「manual-a.pdf」と書いたときに「a.pdf」まで選ばないため）
+    """
+    text = (text or "").lower()
+    names = sorted({f["file_name"].lower() for f in files if f["file_name"]}, key=len, reverse=True)
+    found = set()
+    for name in names:
+        pattern = rf"(?<![a-z0-9_.\-]){re.escape(name)}(?![a-z0-9_])"
+        if re.search(pattern, text):
+            found.add(name)
+            text = re.sub(pattern, " ", text)
+    return [f for f in files if f["file_name"] and f["file_name"].lower() in found]
 
 
 def _match(chatbot_id, query_vec, pdf_id=None):
@@ -52,14 +64,21 @@ def _match(chatbot_id, query_vec, pdf_id=None):
     return [r for r in (res.data or []) if r["similarity"] >= MIN_SIMILARITY]
 
 
-def search(chatbot_id, question, top_k=None):
-    """指定ボットのチャンクを、関連度の高い順に返す"""
+def search(chatbot_id, question, top_k=None, previous=""):
+    """
+    指定ボットのチャンクを、関連度の高い順に返す
+    previous : 直前のユーザーの質問。「それはいくら？」のような続きの質問でも
+               資料が見つかるように、検索文に足す
+    """
     top_k = top_k or config.TOP_K
-    query_vec = embed_query(question)
+    query = f"{question}\n{previous}" if previous else question
+    query_vec = embed_query(query)
 
     # 質問でファイルが指定されていれば、その資料ごとに検索する
     # （全体の上位だけを見ると、他の資料のチャンクで埋まって指定した資料が漏れることがあるため）
-    targets = _target_files(question, _bot_files(chatbot_id))
+    # 今回の質問の指定を優先し、今回の質問に指定がないときだけ直前の質問の指定を使う
+    files = _bot_files(chatbot_id)
+    targets = _target_files(question, files) or _target_files(previous, files)
     if targets:
         rows = []
         for target in targets:
@@ -72,8 +91,8 @@ def search(chatbot_id, question, top_k=None):
         return []
 
     # 意味の近さ ＋ キーワード一致 ＋ 文書情報の優先
-    q_grams = bigrams(question)
-    wants_doc_info = any(word in question for word in config.DOC_INFO_WORDS)
+    q_grams = bigrams(query)
+    wants_doc_info = any(word in query for word in config.DOC_INFO_WORDS)
 
     for r in rows:
         overlap = len(q_grams & bigrams(r["content"]))

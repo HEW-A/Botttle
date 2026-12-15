@@ -341,6 +341,39 @@ def test_search_compares_each_named_file():
     assert "b" in [r["chunk_id"] for r in result]
 
 
+def test_search_prefers_file_named_in_current_question():
+    """直前の質問と今回の質問で別の資料を指定したら、今回の資料だけを検索すること"""
+    rows = [_row("a", "a.pdf", "内容A", 0.9), _row("b", "b.pdf", "内容B", 0.5)]
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        result = retriever.search("bot-1", "b.pdfの内容は？", previous="a.pdfについて")
+
+    assert {c[1]["p_pdf_id"] for c in sb.rpc_calls} == {"pdf-b.pdf"}
+    assert [r["chunk_id"] for r in result] == ["b"]
+
+
+def test_search_uses_file_named_in_previous_question_for_follow_up():
+    """今回の質問にファイルの指定がなければ、直前の質問の指定を使うこと"""
+    rows = [_row("a", "a.pdf", "内容A", 0.5), _row("b", "b.pdf", "内容B", 0.9)]
+    sb = FakeSupabase(rpc_rows=rows, files=_files("a.pdf", "b.pdf"))
+    with patch.object(retriever, "get_supabase", return_value=sb):
+        result = retriever.search("bot-1", "それはいくら？", previous="a.pdfについて")
+
+    assert [r["chunk_id"] for r in result] == ["a"]
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("manual-a.pdfについて", ["manual-a.pdf"]),
+    ("a.pdfについて", ["a.pdf"]),
+    ("「a.pdf」と manual-a.pdf を比べて", ["a.pdf", "manual-a.pdf"]),
+    ("data.pdfについて", []),
+])
+def test_target_files_does_not_match_part_of_other_name(question, expected):
+    """ファイル名が別の名前の一部になっているだけのときは選ばないこと"""
+    files = _files("a.pdf", "manual-a.pdf")
+    assert [f["file_name"] for f in retriever._target_files(question, files)] == expected
+
+
 def test_fit_context_skips_too_long_chunk(monkeypatch):
     monkeypatch.setattr(config, "MAX_CONTEXT_CHARS", 100)
     chunks = [_row("a", "a.pdf", "x" * 200, 0.9), _row("b", "a.pdf", "短い", 0.8)]
