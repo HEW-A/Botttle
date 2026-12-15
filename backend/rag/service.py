@@ -88,20 +88,10 @@ def ingest_pdf(chatbot_id, pdf_id, file_bytes, file_name):
         r["embedding_model"] = config.EMBED_MODEL   # どのモデルで作ったか（再取り込みの判定用）
 
     # ---- 保存 ----
-    sb = get_supabase()
-    sb.table("bot_chunk").delete().eq("pdf_id", str(pdf_id)).execute()
-    try:
-        for start in range(0, len(rows), config.INSERT_BATCH_SIZE):
-            sb.table("bot_chunk").insert(
-                rows[start:start + config.INSERT_BATCH_SIZE]
-            ).execute()
-    except Exception:
-        # 途中まで保存されたチャンクが残ると検索結果が中途半端になるので消しておく
-        try:
-            delete_pdf_chunks(pdf_id)
-        except Exception:
-            logger.exception("[ingest] 途中まで保存したチャンクの削除に失敗")
-        raise
+    # 古いチャンクの削除と新しいチャンクの保存を、DB 関数の中でまとめて行う。
+    # 途中で失敗したら削除も取り消されて、それまでのチャンクが残る。
+    # 同じPDFの取り込みが同時に呼ばれても、DB 関数が1つずつ順番に行う。
+    get_supabase().rpc("replace_pdf_chunks", {"p_pdf_id": str(pdf_id), "p_rows": rows}).execute()
 
     return {
         "pdf_id": str(pdf_id),
@@ -145,13 +135,9 @@ def _validate_question(question):
     return question
 
 
-def _search_query(question, past):
-    """
-    検索に使う文。「それはいくら？」のような続きの質問でも資料が見つかるように、
-    直前のユーザーの質問もつなげる（今回の質問を先に置き、長すぎる分は後ろが切られる）
-    """
-    previous = next((m["content"] for m in reversed(past or []) if m["role"] == "user"), "")
-    return f"{question}\n{previous}" if previous else question
+def _previous_question(past):
+    """直前のユーザーの質問（なければ空文字）"""
+    return next((m["content"] for m in reversed(past or []) if m["role"] == "user"), "")
 
 
 def ask(chatbot_id, question, history=None, summary=""):
@@ -166,7 +152,7 @@ def ask(chatbot_id, question, history=None, summary=""):
     question = _validate_question(question)
 
     # LLM に実際に渡したチャンクだけを出典として返す
-    chunks = fit_context(search(chatbot_id, _search_query(question, history)))
+    chunks = fit_context(search(chatbot_id, question, previous=_previous_question(history)))
 
     # 検索結果が0件のときは context が空になり、generate_answer は LLM を呼ばずに返す
     result = generate_answer(

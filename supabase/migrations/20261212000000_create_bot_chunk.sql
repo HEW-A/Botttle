@@ -110,3 +110,47 @@ as $$
     order by c.distance
     limit match_count;
 $$;
+
+-- =========================================================
+-- チャンクの入れ替え（service.py の ingest_pdf から rpc で呼ぶ）
+-- 古いチャンクの削除と新しいチャンクの保存を、1つのトランザクションで行う。
+-- ・保存の途中で失敗したら削除も取り消されるので、それまでのチャンクが残る
+-- ・同じPDFの取り込みが同時に呼ばれたら、あとの呼び出しは先の呼び出しが終わるまで待つ
+-- =========================================================
+create or replace function public.replace_pdf_chunks(
+    p_pdf_id uuid,
+    p_rows   jsonb       -- 保存するチャンクの配列（bot_chunk の列名をキーにしたオブジェクト）
+)
+returns integer
+language plpgsql
+as $$
+declare
+    saved integer;
+begin
+    -- 同じPDFの入れ替えを1つずつ順番に行う（トランザクションが終わると自動で解除される）
+    perform pg_advisory_xact_lock(hashtextextended(p_pdf_id::text, 0));
+
+    delete from public.bot_chunk where pdf_id = p_pdf_id;
+
+    insert into public.bot_chunk (
+        chatbot_id, pdf_id, chunk_index, page, is_doc_info, content,
+        embedding_local, embedding_openai, embedding_model
+    )
+    select (r ->> 'chatbot_id')::uuid,
+           p_pdf_id,
+           (r ->> 'chunk_index')::integer,
+           (r ->> 'page')::integer,
+           coalesce((r ->> 'is_doc_info')::boolean, false),
+           r ->> 'content',
+           (r ->> 'embedding_local')::vector,
+           (r ->> 'embedding_openai')::vector,
+           r ->> 'embedding_model'
+    from jsonb_array_elements(p_rows) as r;
+
+    get diagnostics saved = row_count;
+    return saved;
+end;
+$$;
+
+revoke execute on function public.replace_pdf_chunks(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.replace_pdf_chunks(uuid, jsonb) to service_role;
