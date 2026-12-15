@@ -159,8 +159,7 @@ const { count: cartCount } = storeToRefs(useCartStore())
 const cartBadge = computed(() => (cartCount.value > 99 ? '99+' : String(cartCount.value)))
 const cartLabel = computed(() => (cartCount.value > 0 ? `カート（${cartCount.value}件）` : 'カート'))
 // アカウントのボタンに出す文字(ユーザー名の頭文字)
-const userInitial = computed(() => (authUser.value?.username || '?').trim().charAt(0).toUpperCase())
-
+const userInitial = computed(() => (authUser.value?.username).trim().charAt(0).toUpperCase())
 // ログアウトは確認のモーダルを挟む(押し間違えてログアウトしないように)
 const logoutConfirmOpen = ref(false)
 
