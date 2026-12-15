@@ -55,6 +55,16 @@ RAG とチャット機能を使うには、次のマイグレーションを Sup
 supabase db push
 ```
 
+> **注意（ローカルの Supabase を使う場合）**：上の 2 本だけでなく、`supabase/migrations/` 配下の**すべてのマイグレーションを一旦適用する**必要があります。
+> （`bot_chunk` は `chatbot` / `bot_pdf` テーブルを、要約列の追加は `conversations` / `messages` テーブルを前提にしているため、それより前のマイグレーションが適用されていないと失敗します）
+>
+> ```bash
+> supabase start      # ローカルの Supabase を起動
+> supabase db reset   # ローカルDBを作り直し、migrations/ 配下をすべて順番に適用する
+> ```
+>
+> `supabase db reset` はローカルDBのデータをすべて消すので注意してください。
+
 ### ローカルで動かす場合（既定）
 
 - **埋め込み**：`intfloat/multilingual-e5-small`（sentence-transformers）を使います。
