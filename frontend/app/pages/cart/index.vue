@@ -150,8 +150,8 @@
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">購入点数</span><span class="text-slate-900">{{ order.count }}点</span></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">お支払い金額</span><span class="font-bold text-slate-900">{{ formatNumber(order.total) }} BC</span></div>
         <div class="flex w-full items-baseline justify-between text-sm"><span class="text-slate-500">残りの保有残高</span><span class="text-slate-900">{{ formatOptionalNumber(balance) }} BC</span></div>
-        <UButton block size="lg" class="mt-1.5" to="/chat">チャットボットを利用開始する</UButton>
-        <UButton block variant="ghost" to="/mypage/purchases">購入履歴を見る</UButton>
+        <!-- 購入履歴の各行に「チャットする」ボタンがあるので、そこから使うボットを選んでもらう(まとめて買ったときも同じ) -->
+        <UButton block size="lg" class="mt-1.5" to="/mypage/purchases">チャットボットを利用開始する</UButton>
       </UCard>
     </CommonPageContainer>
   </div>
