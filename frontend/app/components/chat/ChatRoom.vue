@@ -103,11 +103,15 @@ async function send() {
   inputText.value = ''
   sending.value = true
 
+  // 親が v-model を URL などにつないでいると、書き換えが届くまで少し遅れる。
+  // その間に次の質問を送っても同じ会話の続きになるように、自分で作った会話のIDも使う
+  const currentId = conversationId.value ?? startedId
+
   try {
-    const result = await ask(props.chatbotId, question, conversationId.value)
+    const result = await ask(props.chatbotId, question, currentId)
     if (mySeq !== seq) return
     messages.value.push(answerToChatMessage(nextLocalId(), result))
-    if (conversationId.value === null) {
+    if (currentId === null) {
       startedId = result.conversation_id
       conversationId.value = result.conversation_id
       emit('conversation-started', { conversationId: result.conversation_id, question })

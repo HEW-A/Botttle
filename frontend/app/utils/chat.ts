@@ -88,6 +88,48 @@ export function conversationTitle(title: string | null | undefined): string {
   return trimmed ? trimmed : UNTITLED_CONVERSATION
 }
 
+/** 会話一覧のタイトルの最大文字数(backend/rag/config.py の CONVERSATION_TITLE_CHARS と同じ) */
+export const CONVERSATION_TITLE_CHARS = 50
+
+/**
+ * 最初の質問から、会話一覧のタイトルを作る(バックエンドの history._title と同じ作り方)。
+ * 新しい会話を一覧に足すときに、一覧を読み直さずに済ませるため。
+ * 改行や連続した空白は1つの空白にまとめ、長ければ切り詰めて「…」を付ける。
+ */
+export function toConversationTitle(question: string): string {
+  const text = question.split(/\s+/).filter(Boolean).join(' ')
+  // 絵文字などを途中で切らないように、文字単位で数える
+  const chars = Array.from(text)
+  return chars.length <= CONVERSATION_TITLE_CHARS ? text : `${chars.slice(0, CONVERSATION_TITLE_CHARS).join('')}…`
+}
+
+/**
+ * 会話一覧に出す日時(日本時間)。今年なら「12/20 16:52」、それより前なら「2025/12/20」。
+ * 日時として読めなければ空文字。
+ */
+export function formatConversationDate(value: string, now: Date = new Date()): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const parts = (d: Date) => {
+    const list = new Intl.DateTimeFormat('ja-JP', {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: 'Asia/Tokyo',
+    }).formatToParts(d)
+    const get = (type: Intl.DateTimeFormatPartTypes) => list.find((part) => part.type === type)?.value ?? ''
+    return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute') }
+  }
+
+  const p = parts(date)
+  if (p.year !== parts(now).year) return `${p.year}/${p.month}/${p.day}`
+  return `${p.month}/${p.day} ${p.hour}:${p.minute}`
+}
+
 /**
  * 送信する質問を整える。前後の空白を除き、空なら null。
  * 長すぎる質問もそのまま返す(文字数の上限は入力欄で知らせ、最終的な判定はAPIに任せる)。

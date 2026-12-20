@@ -143,6 +143,32 @@ describe('新しい会話', () => {
     expect(wrapper.emitted('conversation-started')).toHaveLength(1)
   })
 
+  it('親が会話のIDを反映する前に次の質問を送っても、同じ会話の続きにする', async () => {
+    askMock.mockResolvedValue({ answer: 'はい', sources: [], conversation_id: 'c1', incomplete: false })
+    // v-model の書き換えを受け取るが、まだ props に戻していない親(URL の書き換えが遅れている状態)。
+    // 受け取り口を渡さないと defineModel が子の中で値を書き換えてしまうので、何もしない受け取り口を渡す
+    const wrapper = mount(ChatRoom, {
+      props: { chatbotId: BOT, botName: '家電サポート', conversationId: null, 'onUpdate:conversationId': () => {} },
+      global: {
+        stubs: {
+          CommonChatLog: passthrough('div'),
+          CommonChatBubble: ChatBubbleStub,
+          CommonTypingIndicator: passthrough('span'),
+          UButton: passthrough('button'),
+          UTextarea: UTextareaStub,
+        },
+      },
+    })
+
+    await typeAndSend(wrapper as ReturnType<typeof setup>, '防水？')
+    await flushPromises()
+    await typeAndSend(wrapper as ReturnType<typeof setup>, 'いくら？')
+    await flushPromises()
+
+    expect(askMock).toHaveBeenLastCalledWith(BOT, 'いくら？', 'c1')
+    expect(wrapper.emitted('conversation-started')).toHaveLength(1)
+  })
+
   it('送信に失敗したら、質問を吹き出しから消して入力欄に戻し、エラーを出す', async () => {
     askMock.mockRejectedValueOnce({ statusCode: 503, data: { error: '回答を生成できませんでした' } })
     const wrapper = setup(null)

@@ -4,8 +4,11 @@ import {
   CHAT_GENERIC_ERROR,
   chatErrorMessage,
   chatUnavailableReason,
+  CONVERSATION_TITLE_CHARS,
   conversationTitle,
+  formatConversationDate,
   formatSourceLabel,
+  toConversationTitle,
   normalizeQuestion,
   toChatMessage,
   UNTITLED_CONVERSATION,
@@ -100,6 +103,48 @@ describe('conversationTitle', () => {
   it('タイトルが無ければ「無題の会話」', () => {
     expect(conversationTitle(null)).toBe(UNTITLED_CONVERSATION)
     expect(conversationTitle('   ')).toBe(UNTITLED_CONVERSATION)
+  })
+})
+
+describe('toConversationTitle', () => {
+  it('短い質問はそのままタイトルにする', () => {
+    expect(toConversationTitle('この製品は防水？')).toBe('この製品は防水？')
+  })
+
+  it('改行や連続した空白は、空白1つにまとめる', () => {
+    expect(toConversationTitle('  防水？\n\n  それと   価格は？ ')).toBe('防水？ それと 価格は？')
+  })
+
+  it('長ければ切り詰めて「…」を付ける(ちょうど上限の長さなら切らない)', () => {
+    expect(toConversationTitle('あ'.repeat(CONVERSATION_TITLE_CHARS))).toBe('あ'.repeat(CONVERSATION_TITLE_CHARS))
+    expect(toConversationTitle('あ'.repeat(60))).toBe(`${'あ'.repeat(CONVERSATION_TITLE_CHARS)}…`)
+  })
+
+  it('絵文字を途中で切らない', () => {
+    const title = toConversationTitle('😀'.repeat(60))
+    expect(Array.from(title)).toHaveLength(CONVERSATION_TITLE_CHARS + 1)
+    expect(title.endsWith('😀…')).toBe(true)
+  })
+})
+
+describe('formatConversationDate', () => {
+  const now = new Date('2026-12-20T07:00:00+00:00')
+
+  it('今年の会話は「月/日 時:分」(日本時間)', () => {
+    expect(formatConversationDate('2026-12-20T07:52:00+00:00', now)).toBe('12/20 16:52')
+    expect(formatConversationDate('2026-03-01T00:05:00+00:00', now)).toBe('3/1 09:05')
+  })
+
+  it('UTC では前の日でも、日本時間で日付が変わっていれば次の日にする', () => {
+    expect(formatConversationDate('2026-12-19T15:30:00+00:00', now)).toBe('12/20 00:30')
+  })
+
+  it('去年より前の会話は「年/月/日」', () => {
+    expect(formatConversationDate('2025-12-20T07:00:00+00:00', now)).toBe('2025/12/20')
+  })
+
+  it('日時として読めなければ空文字', () => {
+    expect(formatConversationDate('not-a-date', now)).toBe('')
   })
 })
 
