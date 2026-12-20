@@ -1,0 +1,195 @@
+<!--
+  RAG チャットの会話部分(メッセージの一覧と入力欄)。チャット画面(/chat/[id])と作成者のテストページで使う。
+  v-model:conversation-id … 表示している会話のID。null なら新しい会話(最初の質問を送ると会話ができる)
+    ・親が別の会話のIDに変えたら、その会話のメッセージを読み込む
+    ・新しい会話で最初の回答が返ってきたら、できた会話のIDに書き換える(このときは読み込み直さない)
+  conversation-started … 新しい会話ができたときに、その会話のIDと最初の質問を知らせる(会話一覧に足すため)
+  出典は、送ったその場の回答にだけ出る(保存済みの履歴には出典が残っていないため)。
+  高さは親で決める(親を flex の縦並びにし、この部品は残りの高さいっぱいに広がる)。
+-->
+<script setup lang="ts">
+import type { ChatMessage } from '../../../types/chat'
+import {
+  answerToChatMessage,
+  chatErrorMessage,
+  formatSourceLabel,
+  MAX_QUESTION_CHARS,
+  normalizeQuestion,
+  toChatMessage,
+} from '../../utils/chat'
+
+const props = withDefaults(
+  defineProps<{
+    chatbotId: string
+    botName: string
+    /** ボットの吹き出しの横に出すアイコンの文字 */
+    avatar?: string
+  }>(),
+  { avatar: undefined },
+)
+
+const conversationId = defineModel<string | null>('conversationId', { default: null })
+
+const emit = defineEmits<{
+  'conversation-started': [payload: { conversationId: string; question: string }]
+}>()
+
+const { fetchMessages, ask } = useBotChat()
+const { showError } = useAppToast()
+
+const messages = ref<ChatMessage[]>([])
+const loadingMessages = ref(false)
+const loadError = ref('')
+const sending = ref(false)
+const inputText = ref('')
+
+// 画面の中だけで使うメッセージのID(送信中の質問・回答は、まだDBのIDが無いため)
+let localId = 0
+const nextLocalId = () => `local-${++localId}`
+
+// 読み込みや送信を始めるたびに進め、会話を切り替えたあとに届いた古い結果で上書きしないようにする
+let seq = 0
+// 自分で作った会話のID(v-model を書き換えたときに、読み込み直さないために使う)
+let startedId: string | null = null
+
+const questionLength = computed(() => inputText.value.length)
+// 上限が近づいたら、残りの文字数を出す
+const showCounter = computed(() => questionLength.value > MAX_QUESTION_CHARS * 0.9)
+const canSend = computed(() => !sending.value && !loadingMessages.value && normalizeQuestion(inputText.value) !== null)
+
+async function loadMessages(id: string) {
+  const mySeq = ++seq
+  messages.value = []
+  loadError.value = ''
+  loadingMessages.value = true
+  try {
+    const result = await fetchMessages(props.chatbotId, id)
+    if (mySeq !== seq) return
+    messages.value = result.map(toChatMessage)
+  } catch (error) {
+    if (mySeq !== seq) return
+    loadError.value = chatErrorMessage(error)
+  } finally {
+    if (mySeq === seq) loadingMessages.value = false
+  }
+}
+
+watch(
+  conversationId,
+  (id) => {
+    if (id !== null && id === startedId) return
+    startedId = null
+    // 切り替える前の送信は、結果を受け取らない
+    sending.value = false
+    if (id === null) {
+      ++seq
+      messages.value = []
+      loadError.value = ''
+      loadingMessages.value = false
+      return
+    }
+    loadMessages(id)
+  },
+  { immediate: true },
+)
+
+async function send() {
+  const question = normalizeQuestion(inputText.value)
+  if (question === null || !canSend.value) return
+
+  const mySeq = ++seq
+  const userMessage: ChatMessage = { id: nextLocalId(), sender: 'user', text: question }
+  messages.value.push(userMessage)
+  inputText.value = ''
+  sending.value = true
+
+  try {
+    const result = await ask(props.chatbotId, question, conversationId.value)
+    if (mySeq !== seq) return
+    messages.value.push(answerToChatMessage(nextLocalId(), result))
+    if (conversationId.value === null) {
+      startedId = result.conversation_id
+      conversationId.value = result.conversation_id
+      emit('conversation-started', { conversationId: result.conversation_id, question })
+    }
+  } catch (error) {
+    if (mySeq !== seq) return
+    // 送れなかった質問は吹き出しから消して入力欄に戻し、そのまま送り直せるようにする
+    messages.value = messages.value.filter((message) => message.id !== userMessage.id)
+    if (inputText.value === '') inputText.value = question
+    showError(chatErrorMessage(error))
+  } finally {
+    if (mySeq === seq) sending.value = false
+  }
+}
+
+// Enter で送信、Shift+Enter で改行。日本語の変換確定の Enter では送信しない
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  send()
+}
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-1 flex-col">
+    <CommonChatLog class="px-4 py-5 md:px-6" :aria-label="`${botName}との会話`">
+      <p v-if="loadingMessages" class="m-auto text-sm text-slate-500" role="status">会話を読み込んでいます…</p>
+
+      <div v-else-if="loadError" class="m-auto flex flex-col items-center gap-3 text-center" role="alert">
+        <p class="text-sm text-slate-700">{{ loadError }}</p>
+        <UButton size="sm" variant="outline" @click="conversationId && loadMessages(conversationId)">再読み込み</UButton>
+      </div>
+
+      <!-- まだ何も話していない新しい会話 -->
+      <div v-else-if="messages.length === 0" class="m-auto flex max-w-sm flex-col items-center gap-2 text-center">
+        <p class="text-base font-bold text-slate-900">{{ botName }}に質問してみましょう</p>
+        <p class="text-sm text-slate-500">登録された資料をもとに回答します。</p>
+      </div>
+
+      <template v-else>
+        <div v-for="message in messages" :key="message.id" class="flex flex-col gap-1.5">
+          <CommonChatBubble :sender="message.sender" :avatar="avatar">{{ message.text }}</CommonChatBubble>
+
+          <!-- 回答の補足(途中で切れたこと・出典)。アイコンの幅だけ右にずらして、吹き出しの左端にそろえる -->
+          <div
+            v-if="message.sender === 'bot' && (message.incomplete || message.sources?.length)"
+            class="flex flex-col gap-1 text-xs text-slate-500"
+            :class="{ 'pl-9': avatar }"
+          >
+            <p v-if="message.incomplete" class="text-amber-700">回答が途中で切れています。続きが必要なら「続けて」と送ってください。</p>
+            <p v-if="message.sources?.length">
+              出典:
+              <template v-for="(source, index) in message.sources" :key="`${source.file_name}-${source.page}`">
+                <span v-if="index > 0">、</span>{{ formatSourceLabel(source) }}
+              </template>
+            </p>
+          </div>
+        </div>
+      </template>
+
+      <CommonTypingIndicator v-if="sending" :avatar="avatar" />
+    </CommonChatLog>
+
+    <div class="border-t border-slate-200 bg-white px-4 py-3 md:px-6">
+      <form class="flex items-end gap-2" @submit.prevent="send">
+        <UTextarea
+          v-model="inputText"
+          class="min-w-0 flex-1"
+          :rows="1"
+          autoresize
+          :maxrows="6"
+          :maxlength="MAX_QUESTION_CHARS"
+          placeholder="質問を入力（Shift+Enter で改行）"
+          aria-label="質問"
+          :disabled="loadingMessages || !!loadError"
+          @keydown="onKeydown"
+        />
+        <UButton type="submit" class="flex-none" :disabled="!canSend">送信</UButton>
+      </form>
+      <p v-if="showCounter" class="mt-1 text-right text-xs text-slate-500" aria-live="polite">
+        {{ questionLength }} / {{ MAX_QUESTION_CHARS }}文字
+      </p>
+    </div>
+  </div>
+</template>
