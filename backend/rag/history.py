@@ -47,15 +47,38 @@ def get_conversation(conversation_id, chatbot_id, user_id):
 
 
 def list_conversations(chatbot_id, user_id):
+    """
+    会話一覧（新しい順）。タイトルは会話の最初のメッセージ（＝最初の質問）。
+    最初のメッセージは、会話と一緒に1回の問い合わせで取る（会話ごとに問い合わせない）。
+    """
     res = (
         get_supabase().table("conversations")
-        .select("conversation_id, created_at")
+        .select("conversation_id, created_at, messages(content)")
         .eq("chatbot_id", str(chatbot_id))
         .eq("user_id", user_id)
         .order("created_at", desc=True)
+        .order("created_at", foreign_table="messages")
+        .limit(1, foreign_table="messages")
         .execute()
     )
-    return res.data or []
+    return [
+        {
+            "conversation_id": row["conversation_id"],
+            "created_at": row["created_at"],
+            "title": _title(row.get("messages") or []),
+        }
+        for row in res.data or []
+    ]
+
+
+def _title(messages):
+    """一覧に出すタイトル。改行や連続した空白は1つの空白にまとめ、長ければ切り詰める"""
+    if not messages:
+        return None
+    text = " ".join(messages[0]["content"].split())
+    if len(text) <= config.CONVERSATION_TITLE_CHARS:
+        return text
+    return text[:config.CONVERSATION_TITLE_CHARS] + "…"
 
 
 # =========================================================

@@ -2,7 +2,7 @@
   購入履歴(/mypage/purchases)。本人だけが見る。
   1行に1回の購入を、購入日時の新しい順に並べる。20件ずつ読み込み、続きは「もっと見る」で足す。
   レビューは商品ページのレビュー欄で書く(行の右のリンクから #reviews へ移動する)。
-  「チャットする」は、チャット画面(/chat)へ chatbot_id を付けて移動する。
+  「チャットする」は、そのボットのチャット画面(/chat/[id])へ移動する。
 -->
 <template>
   <div>
@@ -84,8 +84,7 @@
               <UButton v-if="!item.review" :to="`/chatbot/${item.chatbot_id}#reviews`" size="sm" variant="outline">
                 レビューを書く<span class="sr-only">（{{ item.bot_name }}）</span>
               </UButton>
-              <!-- チャット画面は /chat?chatbot_id=... で、話すボットを受け取る想定(チャット画面は別タスクで作成中) -->
-              <UButton :to="{ path: '/chat', query: { chatbot_id: item.chatbot_id } }" size="sm">
+              <UButton :to="`/chat/${item.chatbot_id}`" size="sm">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"></path>
                 </svg>

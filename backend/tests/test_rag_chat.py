@@ -8,6 +8,7 @@ os.environ.setdefault("EMBED_PROVIDER", "local")
 os.environ.setdefault("LLM_PROVIDER", "ollama")
 
 import itertools
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -30,9 +31,12 @@ class FakeQuery:
         self.db, self.table = db, table
         self.filters, self._order, self._desc, self._limit = [], None, False, None
         self.action, self.payload = "select", None
+        # 埋め込む子テーブル（"messages(content)" の messages）と、子テーブルごとの並べ替え・件数
+        self.embeds, self.foreign = [], {}
 
-    def select(self, *_):
+    def select(self, columns="*", *_):
         self.action = "select"
+        self.embeds = re.findall(r"(\w+)\(", columns)
         return self
 
     def insert(self, payload):
@@ -51,13 +55,35 @@ class FakeQuery:
         self.filters.append(lambda r: r.get(col) > val)
         return self
 
-    def order(self, col, desc=False):
-        self._order, self._desc = col, desc
+    def order(self, col, desc=False, foreign_table=None):
+        if foreign_table:
+            self.foreign.setdefault(foreign_table, {}).update(order=col, desc=desc)
+        else:
+            self._order, self._desc = col, desc
         return self
 
-    def limit(self, n):
-        self._limit = n
+    def limit(self, n, foreign_table=None):
+        if foreign_table:
+            self.foreign.setdefault(foreign_table, {})["limit"] = n
+        else:
+            self._limit = n
         return self
+
+    def _embed(self, row):
+        """子テーブルの行を、親の ID（conversations なら conversation_id）でつないで入れる"""
+        row = dict(row)
+        if not self.embeds:
+            return row
+        key = self.db.ID_COLUMNS[self.table]
+        for child in self.embeds:
+            opts = self.foreign.get(child, {})
+            items = [dict(r) for r in self.db.tables.get(child, []) if r.get(key) == row[key]]
+            if "order" in opts:
+                items.sort(key=lambda r: r[opts["order"]], reverse=opts["desc"])
+            if "limit" in opts:
+                items = items[:opts["limit"]]
+            row[child] = items
+        return row
 
     def execute(self):
         rows = self.db.tables.setdefault(self.table, [])
@@ -77,7 +103,7 @@ class FakeQuery:
             matched = sorted(matched, key=lambda r: r[self._order], reverse=self._desc)
         if self._limit is not None:
             matched = matched[:self._limit]
-        return MagicMock(data=[dict(r) for r in matched])
+        return MagicMock(data=[self._embed(r) for r in matched])
 
 
 class FakeDB:
@@ -213,6 +239,51 @@ def test_get_conversation_only_returns_own(db):
 
 
 # =========================================================
+# history.list_conversations（会話一覧とタイトル）
+# =========================================================
+
+def test_list_conversations_uses_first_question_as_title(db):
+    first = _conversation(db)
+    history.save_turn(first["conversation_id"], "最初の質問", "回答")
+    history.save_turn(first["conversation_id"], "2つ目の質問", "回答")
+    second = _conversation(db)
+    history.save_turn(second["conversation_id"], "別の会話の質問", "回答")
+
+    listed = history.list_conversations(BOT_ID, "u1")
+
+    # 新しい順。タイトルは各会話の最初の質問
+    assert [(c["conversation_id"], c["title"]) for c in listed] == [
+        (second["conversation_id"], "別の会話の質問"),
+        (first["conversation_id"], "最初の質問"),
+    ]
+    assert set(listed[0]) == {"conversation_id", "created_at", "title"}
+
+
+def test_list_conversations_only_returns_own_for_the_bot(db):
+    mine = _conversation(db, user_id="u1")
+    _conversation(db, user_id="u2")
+    _conversation(db, user_id="u1", chatbot_id=OTHER_BOT_ID)
+
+    listed = history.list_conversations(BOT_ID, "u1")
+
+    assert [c["conversation_id"] for c in listed] == [mine["conversation_id"]]
+
+
+def test_list_conversations_title_is_trimmed(db):
+    long_conv = _conversation(db)
+    history.save_turn(long_conv["conversation_id"], "あ" * 60, "回答")
+    spaced = _conversation(db)
+    history.save_turn(spaced["conversation_id"], "  防水？\n\n  それと   価格は？ ", "回答")
+    empty = _conversation(db)   # メッセージのない会話（通常はできないが、念のため）
+
+    titles = {c["conversation_id"]: c["title"] for c in history.list_conversations(BOT_ID, "u1")}
+
+    assert titles[long_conv["conversation_id"]] == "あ" * config.CONVERSATION_TITLE_CHARS + "…"
+    assert titles[spaced["conversation_id"]] == "防水？ それと 価格は？"
+    assert titles[empty["conversation_id"]] is None
+
+
+# =========================================================
 # service.chat
 # =========================================================
 
@@ -320,7 +391,8 @@ def _owner_db(creator_id="owner", purchased=False):
         chain = q.select.return_value.eq.return_value
         if name == "chatbot":
             chain.limit.return_value.execute.return_value.data = (
-                [{"creator_id": creator_id}] if creator_id else []
+                [{"creator_id": creator_id, "bot_name": "家電サポート", "thumbnail_url": "https://example.com/t.png"}]
+                if creator_id else []
             )
         else:
             chain.eq.return_value.limit.return_value.execute.return_value.data = (
@@ -330,6 +402,34 @@ def _owner_db(creator_id="owner", purchased=False):
 
     sb.table.side_effect = table
     return patch("bot_chat.routes.supabase", sb)
+
+
+@pytest.mark.parametrize("user_id, purchased, is_creator", [
+    ("owner", False, True),
+    ("buyer", True, False),
+])
+def test_chat_info_for_owner_and_buyer(client, user_id, purchased, is_creator):
+    with _login(user_id), _owner_db(purchased=purchased):
+        res = client.get(f"/api/bots/{BOT_ID}/chat-info")
+
+    assert res.status_code == 200
+    assert res.get_json() == {
+        "chatbot_id": BOT_ID,
+        "bot_name": "家電サポート",
+        "thumbnail_url": "https://example.com/t.png",
+        "is_creator": is_creator,
+    }
+
+
+def test_chat_info_errors(client):
+    with _login(None):
+        assert client.get(f"/api/bots/{BOT_ID}/chat-info").status_code == 401
+    with _login():
+        assert client.get("/api/bots/not-a-uuid/chat-info").status_code == 400
+    with _login(), _owner_db(creator_id=None):
+        assert client.get(f"/api/bots/{BOT_ID}/chat-info").status_code == 404
+    with _login("u1"), _owner_db(purchased=False):
+        assert client.get(f"/api/bots/{BOT_ID}/chat-info").status_code == 403
 
 
 def test_ask_requires_login(client):
@@ -402,6 +502,7 @@ def test_get_messages(client, db):
 
     assert [m["content"] for m in ok.get_json()["messages"]] == ["質問0", "回答0"]
     assert listed.get_json()["conversations"][0]["conversation_id"] == conv["conversation_id"]
+    assert listed.get_json()["conversations"][0]["title"] == "質問0"
 
     with _login("buyer"), _owner_db(purchased=True):
         other = client.get(f"/api/bots/{BOT_ID}/conversations/{conv['conversation_id']}/messages")
