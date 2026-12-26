@@ -12,6 +12,9 @@ insert into coin_transaction_type (type_name)
 values ('sale')
 on conflict (type_name) do nothing;
 
+-- p_expected_total (必須): 画面に表示した合計金額。確定時の合計と異なる場合は購入を中止する。
+-- p_chatbot_ids: null ならカート内の購入対象商品、配列なら指定した商品を購入する。
+-- 戻り値: {"purchases": [{purchase_id, chatbot_id, price}, ...], "total": 合計, "balance": 購入後の残高}
 create or replace function purchase_chatbots(
   p_buyer_id varchar,
   p_expected_total integer,
@@ -32,9 +35,10 @@ declare
   v_purchases jsonb := '[]'::jsonb;
 begin
   -- 同じ購入者の購入処理を1つずつ順番に実行させるため、購入者の行をロックする。
+  -- 売上入金時の外部キー検査が出品者の行に取る FOR KEY SHARE とは競合させない。
   perform 1 from users
   where user_id = p_buyer_id and is_withdrawn = false
-  for update;
+  for no key update;
   if not found then
     raise exception 'USER_NOT_FOUND';
   end if;
@@ -81,6 +85,7 @@ begin
     if v_item.creator_id = p_buyer_id then
       raise exception 'OWN_PRODUCT' using detail = v_item.chatbot_id::text;
     end if;
+    -- purchases.is_deleted は購入履歴を非表示にするためのフラグなので、購入済み判定には使わない。
     if exists (
       select 1 from purchases
       where buyer_id = p_buyer_id and chatbot_id = v_item.chatbot_id
