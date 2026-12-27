@@ -101,7 +101,7 @@ watch(
   (id) => {
     if (id !== null && id === startedId.value) return
     startedId.value = null
-    // 切り替える前の新しい会話の送信は、結果を受け取らない
+    // 切り替える前の新しい会話の送信は、結果を画面に出さない(できた会話は conversation-started で一覧に足す)
     // (すでにある会話の送信は pendingQuestions に残し、戻ってきたときに続きを出す)
     sendingNew.value = false
     if (id === null) {
@@ -134,12 +134,15 @@ async function send() {
   try {
     const result = await ask(props.chatbotId, question, currentId)
     if (currentId !== null) pendingQuestions.delete(currentId)
+    // 新しい会話は、待っている間に別の会話へ移っていても保存されているので、一覧に足せるように必ず知らせる
+    if (currentId === null) {
+      emit('conversation-started', { conversationId: result.conversation_id, question })
+    }
     if (mySeq === seq) {
       messages.value.push(answerToChatMessage(nextLocalId(), result))
       if (currentId === null) {
         startedId.value = result.conversation_id
         conversationId.value = result.conversation_id
-        emit('conversation-started', { conversationId: result.conversation_id, question })
       }
     } else if (currentId !== null && currentId === shownId.value) {
       // 待っている間に別の会話へ移って戻ってきた。質問と回答は保存済みなので読み込み直す

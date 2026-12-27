@@ -342,3 +342,23 @@ describe('回答待ちの間に会話を切り替えたとき', () => {
     expect(showErrorMock).toHaveBeenCalledWith('回答を生成できませんでした')
   })
 })
+
+describe('新しい会話の回答待ちの間に会話を切り替えたとき', () => {
+  it('できた会話を知らせる(画面は切り替えた先のまま)', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    fetchMessagesMock.mockResolvedValueOnce([{ message_id: 'm1', role: 'user', content: '前の会話', created_at: '' }])
+    const wrapper = setup(null)
+
+    await typeAndSend(wrapper, '防水？')
+    await wrapper.setProps({ conversationId: 'c0' })
+    await flushPromises()
+
+    answer.resolve({ answer: 'はい', sources: [], conversation_id: 'c1', incomplete: false })
+    await flushPromises()
+
+    expect(wrapper.emitted('conversation-started')).toEqual([[{ conversationId: 'c1', question: '防水？' }]])
+    expect(wrapper.emitted('update:conversationId')).toBeUndefined()
+    expect(bubbles(wrapper)).toEqual([['user', '前の会話']])
+  })
+})
