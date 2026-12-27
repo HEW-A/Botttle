@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, defineComponent, h, nextTick, ref, watch } from 'vue'
+import { computed, defineComponent, h, nextTick, reactive, ref, watch } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 
 // Nuxt の自動インポートはグローバルに用意し、その後でコンポーネントを動的 import する
@@ -8,6 +8,7 @@ const askMock = vi.fn()
 const showErrorMock = vi.fn()
 
 vi.stubGlobal('ref', ref)
+vi.stubGlobal('reactive', reactive)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('watch', watch)
 vi.stubGlobal('useBotChat', () => ({ fetchMessages: fetchMessagesMock, ask: askMock }))
@@ -256,5 +257,88 @@ describe('過去の会話', () => {
 
     expect(bubbles(wrapper)).toEqual([])
     expect(wrapper.text()).toContain('家電サポートに質問してみましょう')
+  })
+})
+
+describe('回答待ちの間に会話を切り替えたとき', () => {
+  const HISTORY_C1 = [
+    { message_id: 'm1', role: 'user', content: '防水？', created_at: '' },
+    { message_id: 'm2', role: 'ai', content: 'はい', created_at: '' },
+  ]
+
+  it('戻ってくると質問と入力中の表示を出し、回答が届いたら読み込み直す', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    fetchMessagesMock.mockResolvedValueOnce([]) // c1(最初)
+    fetchMessagesMock.mockResolvedValueOnce([]) // c2
+    fetchMessagesMock.mockResolvedValueOnce([]) // c1(戻ったとき。質問はまだ保存されていない)
+    fetchMessagesMock.mockResolvedValueOnce(HISTORY_C1) // c1(回答が届いたあと)
+    const wrapper = setup('c1')
+    await flushPromises()
+
+    await typeAndSend(wrapper, '防水？')
+    await wrapper.setProps({ conversationId: 'c2' })
+    await flushPromises()
+    // 別の会話では、入力中の表示を出さず送信もできる
+    expect(wrapper.find('.typing').exists()).toBe(false)
+
+    await wrapper.setProps({ conversationId: 'c1' })
+    await flushPromises()
+    expect(bubbles(wrapper)).toEqual([['user', '防水？']])
+    expect(wrapper.find('.typing').exists()).toBe(true)
+
+    answer.resolve({ answer: 'はい', sources: [], conversation_id: 'c1', incomplete: false })
+    await flushPromises()
+
+    expect(fetchMessagesMock).toHaveBeenCalledTimes(4)
+    expect(bubbles(wrapper)).toEqual([
+      ['user', '防水？'],
+      ['bot', 'はい'],
+    ])
+    expect(wrapper.find('.typing').exists()).toBe(false)
+  })
+
+  it('戻ったあとに送信に失敗したら、質問を消して入力欄に戻し、エラーを出す', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    fetchMessagesMock.mockResolvedValue([])
+    const wrapper = setup('c1')
+    await flushPromises()
+
+    await typeAndSend(wrapper, '防水？')
+    await wrapper.setProps({ conversationId: 'c2' })
+    await flushPromises()
+    await wrapper.setProps({ conversationId: 'c1' })
+    await flushPromises()
+
+    answer.reject({ statusCode: 503, data: { error: '回答を生成できませんでした' } })
+    await flushPromises()
+
+    expect(bubbles(wrapper)).toEqual([])
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('防水？')
+    expect(showErrorMock).toHaveBeenCalledWith('回答を生成できませんでした')
+  })
+
+  it('別の会話を見ている間に失敗したら、戻ってきたときにエラーを出して入力欄に戻す', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    fetchMessagesMock.mockResolvedValue([])
+    const wrapper = setup('c1')
+    await flushPromises()
+
+    await typeAndSend(wrapper, '防水？')
+    await wrapper.setProps({ conversationId: 'c2' })
+    await flushPromises()
+    answer.reject({ statusCode: 503, data: { error: '回答を生成できませんでした' } })
+    await flushPromises()
+    // 別の会話では知らせない
+    expect(showErrorMock).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ conversationId: 'c1' })
+    await flushPromises()
+
+    expect(bubbles(wrapper)).toEqual([])
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('防水？')
+    expect(showErrorMock).toHaveBeenCalledWith('回答を生成できませんでした')
   })
 })

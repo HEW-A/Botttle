@@ -40,8 +40,13 @@ const { showError } = useAppToast()
 const messages = ref<ChatMessage[]>([])
 const loadingMessages = ref(false)
 const loadError = ref('')
-const sending = ref(false)
 const inputText = ref('')
+// 新しい会話で、最初の回答を待っている
+const sendingNew = ref(false)
+// 回答待ちの質問(会話IDごと)。別の会話へ移って戻ってきたときに、質問と入力中の表示を出し直すために使う
+const pendingQuestions = reactive(new Map<string, ChatMessage>())
+// 別の会話を見ている間に送れなかった質問(会話IDごと)。戻ってきたときにエラーを出して入力欄に戻す
+const unsentQuestions = new Map<string, { question: string; error: string }>()
 
 // 画面の中だけで使うメッセージのID(送信中の質問・回答は、まだDBのIDが無いため)
 let localId = 0
@@ -50,7 +55,11 @@ const nextLocalId = () => `local-${++localId}`
 // 読み込みや送信を始めるたびに進め、会話を切り替えたあとに届いた古い結果で上書きしないようにする
 let seq = 0
 // 自分で作った会話のID(v-model を書き換えたときに、読み込み直さないために使う)
-let startedId: string | null = null
+const startedId = ref<string | null>(null)
+
+// 表示している会話のID(親の v-model の書き換えが届く前は、自分で作った会話のID)
+const shownId = computed(() => conversationId.value ?? startedId.value)
+const sending = computed(() => (shownId.value === null ? sendingNew.value : pendingQuestions.has(shownId.value)))
 
 const questionLength = computed(() => inputText.value.length)
 // 上限が近づいたら、残りの文字数を出す
@@ -66,6 +75,10 @@ async function loadMessages(id: string) {
     const result = await fetchMessages(props.chatbotId, id)
     if (mySeq !== seq) return
     messages.value = result.map(toChatMessage)
+    // 回答待ちの質問は、回答と一緒に保存されるのでまだ履歴に無い。後ろに足して待っている様子を出す
+    const pending = pendingQuestions.get(id)
+    if (pending) messages.value.push(pending)
+    restoreUnsentQuestion(id)
   } catch (error) {
     if (mySeq !== seq) return
     loadError.value = chatErrorMessage(error)
@@ -74,13 +87,23 @@ async function loadMessages(id: string) {
   }
 }
 
+// 別の会話を見ている間に送れなかった質問があれば、エラーを出して入力欄に戻す
+function restoreUnsentQuestion(id: string) {
+  const unsent = unsentQuestions.get(id)
+  if (!unsent) return
+  unsentQuestions.delete(id)
+  if (inputText.value === '') inputText.value = unsent.question
+  showError(unsent.error)
+}
+
 watch(
   conversationId,
   (id) => {
-    if (id !== null && id === startedId) return
-    startedId = null
-    // 切り替える前の送信は、結果を受け取らない
-    sending.value = false
+    if (id !== null && id === startedId.value) return
+    startedId.value = null
+    // 切り替える前の新しい会話の送信は、結果を受け取らない
+    // (すでにある会話の送信は pendingQuestions に残し、戻ってきたときに続きを出す)
+    sendingNew.value = false
     if (id === null) {
       ++seq
       messages.value = []
@@ -97,33 +120,45 @@ async function send() {
   const question = normalizeQuestion(inputText.value)
   if (question === null || !canSend.value) return
 
+  // 親が v-model を URL などにつないでいると、書き換えが届くまで少し遅れる。
+  // その間に次の質問を送っても同じ会話の続きになるように、自分で作った会話のIDも使う
+  const currentId = shownId.value
+
   const mySeq = ++seq
   const userMessage: ChatMessage = { id: nextLocalId(), sender: 'user', text: question }
   messages.value.push(userMessage)
   inputText.value = ''
-  sending.value = true
-
-  // 親が v-model を URL などにつないでいると、書き換えが届くまで少し遅れる。
-  // その間に次の質問を送っても同じ会話の続きになるように、自分で作った会話のIDも使う
-  const currentId = conversationId.value ?? startedId
+  if (currentId === null) sendingNew.value = true
+  else pendingQuestions.set(currentId, userMessage)
 
   try {
     const result = await ask(props.chatbotId, question, currentId)
-    if (mySeq !== seq) return
-    messages.value.push(answerToChatMessage(nextLocalId(), result))
-    if (currentId === null) {
-      startedId = result.conversation_id
-      conversationId.value = result.conversation_id
-      emit('conversation-started', { conversationId: result.conversation_id, question })
+    if (currentId !== null) pendingQuestions.delete(currentId)
+    if (mySeq === seq) {
+      messages.value.push(answerToChatMessage(nextLocalId(), result))
+      if (currentId === null) {
+        startedId.value = result.conversation_id
+        conversationId.value = result.conversation_id
+        emit('conversation-started', { conversationId: result.conversation_id, question })
+      }
+    } else if (currentId !== null && currentId === shownId.value) {
+      // 待っている間に別の会話へ移って戻ってきた。質問と回答は保存済みなので読み込み直す
+      loadMessages(currentId)
     }
   } catch (error) {
-    if (mySeq !== seq) return
-    // 送れなかった質問は吹き出しから消して入力欄に戻し、そのまま送り直せるようにする
-    messages.value = messages.value.filter((message) => message.id !== userMessage.id)
-    if (inputText.value === '') inputText.value = question
-    showError(chatErrorMessage(error))
+    if (currentId !== null) pendingQuestions.delete(currentId)
+    const errorMessage = chatErrorMessage(error)
+    if (mySeq === seq || (currentId !== null && currentId === shownId.value)) {
+      // 送れなかった質問は吹き出しから消して入力欄に戻し、そのまま送り直せるようにする
+      messages.value = messages.value.filter((message) => message.id !== userMessage.id)
+      if (inputText.value === '') inputText.value = question
+      showError(errorMessage)
+    } else if (currentId !== null) {
+      // 別の会話を見ている。戻ってきたときに知らせる
+      unsentQuestions.set(currentId, { question, error: errorMessage })
+    }
   } finally {
-    if (mySeq === seq) sending.value = false
+    if (currentId === null && mySeq === seq) sendingNew.value = false
   }
 }
 
@@ -172,7 +207,7 @@ function onKeydown(event: KeyboardEvent) {
         </div>
       </template>
 
-      <CommonTypingIndicator v-if="sending" :avatar="avatar" />
+      <CommonTypingIndicator v-if="sending && !loadingMessages" :avatar="avatar" />
     </CommonChatLog>
 
     <div class="border-t border-slate-200 bg-white px-4 py-3 md:px-6">
