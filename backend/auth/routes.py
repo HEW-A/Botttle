@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify
 from common.supabase_client import create_auth_client, supabase
 
 from common.auth_helper import get_current_user
+from common.validation import valid_user_id
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -18,8 +19,7 @@ REFRESH_TOKEN_COOKIE = "refresh_token"
 DUMMY_EMAIL_DOMAIN = "users.botttle.internal"
 
 MIN_PASSWORD_LENGTH = 8
-# users テーブルの user_id / username は varchar(20)。DB で弾かれる前にここで確かめる
-MAX_USER_ID_LENGTH = 20
+# users テーブルの username は varchar(20)。DB で弾かれる前にここで確かめる
 MAX_USERNAME_LENGTH = 20
 
 
@@ -67,8 +67,8 @@ def signup():
     if not isinstance(user_id, str) or not isinstance(username, str):
         return jsonify({"error": "user_id と username は文字列で指定してください"}), 400
 
-    if len(user_id) > MAX_USER_ID_LENGTH:
-        return jsonify({"error": f"ユーザーIDは{MAX_USER_ID_LENGTH}文字以内で入力してください"}), 400
+    if not valid_user_id(user_id):
+        return jsonify({"error": "ユーザーIDは英数字と_で3〜20文字で入力してください（先頭は英数字）"}), 400
 
     if len(username) > MAX_USERNAME_LENGTH:
         return jsonify({"error": f"ユーザーネームは{MAX_USERNAME_LENGTH}文字以内で入力してください"}), 400

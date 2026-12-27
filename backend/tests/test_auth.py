@@ -94,11 +94,20 @@ def test_signup_rejects_short_password(client):
     assert client.fake_auth_client.auth.sign_up.call_count == 0
 
 
+USER_ID_ERROR = "ユーザーIDは英数字と_で3〜20文字で入力してください（先頭は英数字）"
+
+
 @pytest.mark.parametrize("field, value, message", [
-    ("user_id", "a" * 21, "ユーザーIDは20文字以内で入力してください"),
+    ("user_id", "a" * 21, USER_ID_ERROR),
+    ("user_id", "ab", USER_ID_ERROR),
+    ("user_id", "太郎", USER_ID_ERROR),
+    ("user_id", "太郎さん", USER_ID_ERROR),
+    ("user_id", "a-b", USER_ID_ERROR),
+    ("user_id", "a@b", USER_ID_ERROR),
+    ("user_id", "_taro", USER_ID_ERROR),
     ("username", "あ" * 21, "ユーザーネームは20文字以内で入力してください"),
 ])
-def test_signup_rejects_too_long_user_id_or_username(client, field, value, message):
+def test_signup_rejects_invalid_user_id_or_username(client, field, value, message):
     fake_supabase = client.fake_supabase
     _no_existing_user(fake_supabase)
     body = {"user_id": "taro123", "username": "太郎", "password": "password123"}
