@@ -362,3 +362,35 @@ describe('新しい会話の回答待ちの間に会話を切り替えたとき'
     expect(bubbles(wrapper)).toEqual([['user', '前の会話']])
   })
 })
+
+describe('回答待ちの間に次の質問を書き始めていたとき', () => {
+  it('送信に失敗したら、送れなかった質問を入力中の文の前に足して戻す', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    const wrapper = setup(null)
+
+    await typeAndSend(wrapper, '防水？')
+    await wrapper.find('textarea').setValue('いくら？')
+    answer.reject({ statusCode: 503, data: { error: '回答を生成できませんでした' } })
+    await flushPromises()
+
+    expect(bubbles(wrapper)).toEqual([])
+    expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('防水？\nいくら？')
+    expect(showErrorMock).toHaveBeenCalledWith('回答を生成できませんでした')
+  })
+
+  it('戻した結果、文字数の上限を超えたら送信できない', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    const wrapper = setup(null)
+
+    await typeAndSend(wrapper, 'あ'.repeat(600))
+    await wrapper.find('textarea').setValue('い'.repeat(600))
+    answer.reject({ statusCode: 503, data: { error: '回答を生成できませんでした' } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('上限を超えています')
+    await wrapper.find('form').trigger('submit')
+    expect(askMock).toHaveBeenCalledTimes(1)
+  })
+})

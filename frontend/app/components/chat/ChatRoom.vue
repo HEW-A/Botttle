@@ -64,7 +64,11 @@ const sending = computed(() => (shownId.value === null ? sendingNew.value : pend
 const questionLength = computed(() => inputText.value.length)
 // 上限が近づいたら、残りの文字数を出す
 const showCounter = computed(() => questionLength.value > MAX_QUESTION_CHARS * 0.9)
-const canSend = computed(() => !sending.value && !loadingMessages.value && normalizeQuestion(inputText.value) !== null)
+// 入力欄は maxlength で止まるが、送れなかった質問を戻したときは上限を超えることがある
+const overLimit = computed(() => questionLength.value > MAX_QUESTION_CHARS)
+const canSend = computed(
+  () => !sending.value && !loadingMessages.value && !overLimit.value && normalizeQuestion(inputText.value) !== null,
+)
 
 async function loadMessages(id: string) {
   const mySeq = ++seq
@@ -92,8 +96,13 @@ function restoreUnsentQuestion(id: string) {
   const unsent = unsentQuestions.get(id)
   if (!unsent) return
   unsentQuestions.delete(id)
-  if (inputText.value === '') inputText.value = unsent.question
+  restoreQuestion(unsent.question)
   showError(unsent.error)
+}
+
+// 送れなかった質問を入力欄に戻す。回答待ちの間に次の質問を書き始めていたら、その前に足して両方残す
+function restoreQuestion(question: string) {
+  inputText.value = inputText.value.trim() === '' ? question : `${question}\n${inputText.value}`
 }
 
 watch(
@@ -154,7 +163,7 @@ async function send() {
     if (mySeq === seq || (currentId !== null && currentId === shownId.value)) {
       // 送れなかった質問は吹き出しから消して入力欄に戻し、そのまま送り直せるようにする
       messages.value = messages.value.filter((message) => message.id !== userMessage.id)
-      if (inputText.value === '') inputText.value = question
+      restoreQuestion(question)
       showError(errorMessage)
     } else if (currentId !== null) {
       // 別の会話を見ている。戻ってきたときに知らせる
@@ -229,8 +238,13 @@ function onKeydown(event: KeyboardEvent) {
         />
         <UButton type="submit" class="flex-none" :disabled="!canSend">送信</UButton>
       </form>
-      <p v-if="showCounter" class="mt-1 text-right text-xs text-slate-500" aria-live="polite">
-        {{ questionLength }} / {{ MAX_QUESTION_CHARS }}文字
+      <p
+        v-if="showCounter"
+        class="mt-1 text-right text-xs"
+        :class="overLimit ? 'text-red-600' : 'text-slate-500'"
+        aria-live="polite"
+      >
+        {{ questionLength }} / {{ MAX_QUESTION_CHARS }}文字<template v-if="overLimit">（上限を超えています）</template>
       </p>
     </div>
   </div>
