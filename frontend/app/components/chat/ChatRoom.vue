@@ -45,8 +45,8 @@ const inputText = ref('')
 const sendingNew = ref(false)
 // 回答待ちの質問(会話IDごと)。別の会話へ移って戻ってきたときに、質問と入力中の表示を出し直すために使う
 const pendingQuestions = reactive(new Map<string, ChatMessage>())
-// 別の会話を見ている間に送れなかった質問(会話IDごと)。戻ってきたときにエラーを出して入力欄に戻す
-const unsentQuestions = new Map<string, { question: string; error: string }>()
+// 別の会話を見ている間に送れなかった質問(会話IDごと。新しい会話は null)。戻ってきたときにエラーを出して入力欄に戻す
+const unsentQuestions = new Map<string | null, { question: string; error: string }>()
 
 // 画面の中だけで使うメッセージのID(送信中の質問・回答は、まだDBのIDが無いため)
 let localId = 0
@@ -92,7 +92,7 @@ async function loadMessages(id: string) {
 }
 
 // 別の会話を見ている間に送れなかった質問があれば、エラーを出して入力欄に戻す
-function restoreUnsentQuestion(id: string) {
+function restoreUnsentQuestion(id: string | null) {
   const unsent = unsentQuestions.get(id)
   if (!unsent) return
   unsentQuestions.delete(id)
@@ -118,6 +118,7 @@ watch(
       messages.value = []
       loadError.value = ''
       loadingMessages.value = false
+      restoreUnsentQuestion(null)
       return
     }
     loadMessages(id)
@@ -160,14 +161,19 @@ async function send() {
   } catch (error) {
     if (currentId !== null) pendingQuestions.delete(currentId)
     const errorMessage = chatErrorMessage(error)
-    if (mySeq === seq || (currentId !== null && currentId === shownId.value)) {
+    if (currentId === shownId.value) {
       // 送れなかった質問は吹き出しから消して入力欄に戻し、そのまま送り直せるようにする
       messages.value = messages.value.filter((message) => message.id !== userMessage.id)
       restoreQuestion(question)
       showError(errorMessage)
-    } else if (currentId !== null) {
+    } else {
       // 別の会話を見ている。戻ってきたときに知らせる
-      unsentQuestions.set(currentId, { question, error: errorMessage })
+      // (新しい会話は続けて何度も送れるので、先に送れなかった質問があれば両方残す)
+      const previous = unsentQuestions.get(currentId)
+      unsentQuestions.set(currentId, {
+        question: previous ? `${previous.question}\n${question}` : question,
+        error: errorMessage,
+      })
     }
   } finally {
     if (currentId === null && mySeq === seq) sendingNew.value = false

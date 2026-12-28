@@ -394,3 +394,70 @@ describe('回答待ちの間に次の質問を書き始めていたとき', () =
     expect(askMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('新しい会話の送信が、会話を切り替えたあとに失敗したとき', () => {
+  const FAILURE = { statusCode: 503, data: { error: '回答を生成できませんでした' } }
+  const inputValue = (wrapper: ReturnType<typeof setup>) =>
+    (wrapper.find('textarea').element as HTMLTextAreaElement).value
+
+  async function switchTo(wrapper: ReturnType<typeof setup>, conversationId: string | null) {
+    await wrapper.setProps({ conversationId })
+    await flushPromises()
+  }
+
+  it('別の会話を見ている間に失敗したら、新しい会話に戻ったときにエラーを出して入力欄に戻す', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    fetchMessagesMock.mockResolvedValue([])
+    const wrapper = setup(null)
+
+    await typeAndSend(wrapper, '防水？')
+    await switchTo(wrapper, 'c0')
+    answer.reject(FAILURE)
+    await flushPromises()
+    // 別の会話では知らせない
+    expect(showErrorMock).not.toHaveBeenCalled()
+    expect(inputValue(wrapper)).toBe('')
+
+    await switchTo(wrapper, null)
+    expect(inputValue(wrapper)).toBe('防水？')
+    expect(showErrorMock).toHaveBeenCalledTimes(1)
+    expect(showErrorMock).toHaveBeenCalledWith('回答を生成できませんでした')
+  })
+
+  it('新しい会話に戻ったあとに失敗したら、その場でエラーを出して入力欄に戻す', async () => {
+    const answer = deferred<unknown>()
+    askMock.mockReturnValueOnce(answer.promise)
+    fetchMessagesMock.mockResolvedValue([])
+    const wrapper = setup(null)
+
+    await typeAndSend(wrapper, '防水？')
+    await switchTo(wrapper, 'c0')
+    await switchTo(wrapper, null)
+    answer.reject(FAILURE)
+    await flushPromises()
+
+    expect(inputValue(wrapper)).toBe('防水？')
+    expect(showErrorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('新しい会話の質問が続けて失敗しても、両方の質問を戻す', async () => {
+    const first = deferred<unknown>()
+    const second = deferred<unknown>()
+    askMock.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    fetchMessagesMock.mockResolvedValue([])
+    const wrapper = setup(null)
+
+    await typeAndSend(wrapper, '防水？')
+    await switchTo(wrapper, 'c0')
+    await switchTo(wrapper, null)
+    await typeAndSend(wrapper, 'いくら？')
+    await switchTo(wrapper, 'c0')
+    first.reject(FAILURE)
+    second.reject(FAILURE)
+    await flushPromises()
+
+    await switchTo(wrapper, null)
+    expect(inputValue(wrapper)).toBe('防水？\nいくら？')
+  })
+})
