@@ -65,6 +65,8 @@
 | チャットの吹き出し | `CommonChatBubble`（`sender="user" \| "bot"`、`avatar` に 1 文字。形は上の「吹き出しピル」） |
 | 入力中の表示 | `CommonTypingIndicator`（`avatar` は `CommonChatBubble` と同じ） |
 | チャットの表示欄 | `CommonChatLog`（吹き出しをこの中に並べる。中身が増えると自動で一番下までスクロールする。高さは親で決める） |
+| RAG チャットの画面 | `ChatScreen`（ボットの情報・会話一覧のサイドバー・会話をまとめたもの。`chatbot-id` を渡す。作成者だけの画面にするなら `creator-only`。`chat` レイアウトで使う） |
+| RAG チャットの会話部分 | `ChatRoom`（メッセージの一覧と入力欄。`v-model:conversation-id` で開く会話をやり取りする。ふつうは `ChatScreen` の中で使う） |
 
 ボタンは上の3種類（`primary` の solid / outline / ghost）を使います。無効時（`disabled`）のグレー表示はこの3種類にだけ設定しています。
 それ以外の色・variant（`color="error"` や `variant="soft"` など）は Nuxt UI 標準の「少し薄くなる」表示になるので、使う場合は無効時の見た目を確認してください。
@@ -76,6 +78,7 @@
 | `default` | 通常の画面（ヘッダー・フッター付き）。ページ側でヘッダー・フッター・背景色を書かない |
 | `auth` | ログイン・新規登録（ヘッダーなし、中央寄せ）。`definePageMeta({ layout: 'auth' })` |
 | `landing` | トップページ（LP）。ヘッダーは常にゲスト表示で、検索・ランキングを出さない。背景は白。`definePageMeta({ layout: 'landing' })` |
+| `chat` | チャット画面（`/chat/[id]`）・作成者のテストページ（`/chatbot/[id]/test`）。フッターを出さず、ヘッダーの下を画面の高さいっぱいに使う。ページ全体はスクロールさせず、`CommonChatLog` の中だけをスクロールさせる。ページの中身は `flex-1` で残りの高さに広げる。`definePageMeta({ layout: 'chat' })` |
 
 LP のヒーロー見出しだけは、ページ見出し（`text-2xl`）より大きくしてよいことにしています（`text-4xl` / `md:text-5xl`）。
 

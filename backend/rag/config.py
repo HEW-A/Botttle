@@ -74,6 +74,7 @@ MAX_HISTORY_CHARS = int(os.getenv(  # そのまま送る履歴の最大文字数
 MAX_MESSAGE_CHARS = 800            # 履歴の1メッセージあたりの最大文字数（長い回答は切り詰める）
 MAX_SUMMARY_CHARS = 600 if _IS_OLLAMA else 1000   # 要約の最大文字数
 SUMMARY_MAX_OUTPUT_TOKENS = 600    # 要約を作るときの出力上限
+CONVERSATION_TITLE_CHARS = 50      # 会話一覧のタイトル（最初の質問）の最大文字数
 
 DOC_INFO_WORDS = (
     "機種名", "製品名", "端末名", "モデル名", "タイトル", "文書名",

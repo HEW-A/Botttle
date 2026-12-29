@@ -22,7 +22,7 @@ export function getErrorStatus(error: unknown): number | undefined {
 }
 
 /** APIが返したJSONの error を取り出す。無ければ undefined */
-function getApiMessage(error: unknown): string | undefined {
+export function getApiMessage(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null) return undefined
   const data = (error as { data?: unknown }).data
   if (typeof data !== 'object' || data === null) return undefined

@@ -1,11 +1,14 @@
 """
 RAG チャット API（url_prefix: /api/bots）
 
+GET  /api/bots/<chatbot_id>/chat-info
+    → {"chatbot_id", "bot_name", "thumbnail_url", "is_creator"}（チャット画面の上部に出す情報）
 POST /api/bots/<chatbot_id>/ask
     {"question": "...", "conversation_id": "..."(省略すると新しい会話)}
     → {"answer", "sources", "conversation_id", "incomplete"}
 GET  /api/bots/<chatbot_id>/conversations
-    → 自分とこのボットの会話一覧（新しい順）
+    → 自分とこのボットの会話一覧（新しい順）。各会話は {"conversation_id", "created_at", "title"}
+      title は最初の質問（長ければ切り詰める）
 GET  /api/bots/<chatbot_id>/conversations/<conversation_id>/messages
     → 会話のメッセージ（古い順）
 POST /api/bots/<chatbot_id>/reindex
@@ -39,18 +42,19 @@ def _normalize_id(value):
 
 
 def _can_use_bot(chatbot_id, user_id):
-    """(ボットが存在するか, 使ってよいか) を返す。作成者と購入者だけが使える"""
-    bot = (
+    """(ボットの行, 使ってよいか) を返す。ボットがなければ行は None。作成者と購入者だけが使える"""
+    res = (
         supabase.table("chatbot")
-        .select("creator_id")
+        .select("creator_id, bot_name, thumbnail_url")
         .eq("chatbot_id", chatbot_id)
         .limit(1)
         .execute()
     )
-    if not bot.data:
-        return False, False
-    if bot.data[0]["creator_id"] == user_id:
-        return True, True
+    if not res.data:
+        return None, False
+    bot = res.data[0]
+    if bot["creator_id"] == user_id:
+        return bot, True
 
     # purchases.is_deleted は表示用のフラグなので、購入済みかどうかには関係しない
     purchased = (
@@ -61,31 +65,50 @@ def _can_use_bot(chatbot_id, user_id):
         .limit(1)
         .execute()
     )
-    return True, bool(purchased.data)
+    return bot, bool(purchased.data)
 
 
 def _check_access(raw_chatbot_id):
-    """(ユーザー, chatbot_id, エラーレスポンス) を返す。問題なければエラーは None"""
+    """(ユーザー, chatbot_id, ボットの行, エラーレスポンス) を返す。問題なければエラーは None"""
     user = get_current_user()
     if not user:
-        return None, None, (jsonify({"error": "ログインが必要です"}), 401)
+        return None, None, None, (jsonify({"error": "ログインが必要です"}), 401)
 
     chatbot_id = _normalize_id(raw_chatbot_id)
     if chatbot_id is None:
-        return None, None, (jsonify({"error": INVALID_ID_ERROR}), 400)
+        return None, None, None, (jsonify({"error": INVALID_ID_ERROR}), 400)
 
-    exists, allowed = _can_use_bot(chatbot_id, user["user_id"])
-    if not exists:
-        return None, None, (jsonify({"error": "チャットボットが見つかりません"}), 404)
+    bot, allowed = _can_use_bot(chatbot_id, user["user_id"])
+    if bot is None:
+        return None, None, None, (jsonify({"error": "チャットボットが見つかりません"}), 404)
     if not allowed:
-        return None, None, (jsonify({"error": "購入したチャットボットだけ利用できます"}), 403)
+        return None, None, None, (jsonify({"error": "購入したチャットボットだけ利用できます"}), 403)
 
-    return user, chatbot_id, None
+    return user, chatbot_id, bot, None
+
+
+@bot_chat_bp.get("/<chatbot_id>/chat-info")
+def get_chat_info(chatbot_id):
+    """
+    チャット画面の上部に出すボットの情報。
+    出品を取り下げたボットや下書きのボットでも、作成者と購入者なら返す
+    （商品詳細の API は出品中のボットしか返さないため、チャット画面ではこちらを使う）。
+    """
+    user, chatbot_id, bot, error = _check_access(chatbot_id)
+    if error:
+        return error
+
+    return jsonify({
+        "chatbot_id": chatbot_id,
+        "bot_name": bot["bot_name"],
+        "thumbnail_url": bot.get("thumbnail_url"),
+        "is_creator": bot["creator_id"] == user["user_id"],
+    })
 
 
 @bot_chat_bp.post("/<chatbot_id>/ask")
 def ask_bot(chatbot_id):
-    user, chatbot_id, error = _check_access(chatbot_id)
+    user, chatbot_id, _bot, error = _check_access(chatbot_id)
     if error:
         return error
 
@@ -128,7 +151,7 @@ def ask_bot(chatbot_id):
 
 @bot_chat_bp.get("/<chatbot_id>/conversations")
 def get_conversations(chatbot_id):
-    user, chatbot_id, error = _check_access(chatbot_id)
+    user, chatbot_id, _bot, error = _check_access(chatbot_id)
     if error:
         return error
 
@@ -137,7 +160,7 @@ def get_conversations(chatbot_id):
 
 @bot_chat_bp.get("/<chatbot_id>/conversations/<conversation_id>/messages")
 def get_messages(chatbot_id, conversation_id):
-    user, chatbot_id, error = _check_access(chatbot_id)
+    user, chatbot_id, _bot, error = _check_access(chatbot_id)
     if error:
         return error
 

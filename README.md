@@ -131,13 +131,26 @@ deactivate
 ### チャットAPI（bot_chat）
 
 `bot_creation` と同じ `/api/bots` 配下に登録しています。いずれもログインが必要です。
+ボットの作成者は、購入していなくても自分のボットを使えます（テストページ `/chatbot/<chatbot_id>/test` で使います）。
 
 | メソッド・エンドポイント                                                  | 説明                                                                 | 利用できるユーザー         |
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------- |
-| `POST /api/bots/<chatbot_id>/ask`                                         | 質問を送ると、RAG で資料を検索して回答を返す                         | ボットを購入したユーザー   |
-| `GET /api/bots/<chatbot_id>/conversations`                                | 会話の一覧                                                           | ボットを購入したユーザー   |
-| `GET /api/bots/<chatbot_id>/conversations/<conversation_id>/messages`     | 会話のメッセージ一覧                                                 | ボットを購入したユーザー   |
+| `GET /api/bots/<chatbot_id>/chat-info`                                    | チャット画面の上部に出すボットの情報（名前・サムネイル・作成者か）   | ボットの作成者・購入者     |
+| `POST /api/bots/<chatbot_id>/ask`                                         | 質問を送ると、RAG で資料を検索して回答を返す                         | ボットの作成者・購入者     |
+| `GET /api/bots/<chatbot_id>/conversations`                                | 自分の会話の一覧（新しい順。最初の質問をタイトルとして返す）         | ボットの作成者・購入者     |
+| `GET /api/bots/<chatbot_id>/conversations/<conversation_id>/messages`     | 会話のメッセージ一覧（古い順）                                       | ボットの作成者・購入者     |
 | `POST /api/bots/<chatbot_id>/reindex`                                     | 登録済みの資料を RAG 用に取り込み直す                                | ボットの作成者のみ         |
+
+`chat-info` は、出品を取り下げたボットや下書きのボットでも返します（商品詳細の API は出品中のボットしか返さないため、チャット画面ではこちらを使います）。
+
+```jsonc
+// GET /api/bots/<chatbot_id>/chat-info のレスポンス
+{ "chatbot_id": "...", "bot_name": "...", "thumbnail_url": "...", "is_creator": false }
+
+// GET /api/bots/<chatbot_id>/conversations のレスポンス
+// title は最初の質問（改行や連続した空白はまとめ、50文字を超えたら切り詰めて「…」を付ける）
+{ "conversations": [ { "conversation_id": "...", "created_at": "...", "title": "初期設定の手順を教えて" } ] }
+```
 
 `POST /api/bots/<chatbot_id>/ask` のリクエスト・レスポンス例：
 
