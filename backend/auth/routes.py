@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify
 from common.supabase_client import create_auth_client, supabase
 
 from common.auth_helper import get_current_user
+from common.validation import valid_user_id
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -18,6 +19,8 @@ REFRESH_TOKEN_COOKIE = "refresh_token"
 DUMMY_EMAIL_DOMAIN = "users.botttle.internal"
 
 MIN_PASSWORD_LENGTH = 8
+# users テーブルの username は varchar(20)。DB で弾かれる前にここで確かめる
+MAX_USERNAME_LENGTH = 20
 
 
 def _set_session_cookies(response, session):
@@ -60,6 +63,15 @@ def signup():
 
     if not user_id or not username or not password:
         return jsonify({"error": "user_id と username と password は必須です"}), 400
+
+    if not isinstance(user_id, str) or not isinstance(username, str):
+        return jsonify({"error": "user_id と username は文字列で指定してください"}), 400
+
+    if not valid_user_id(user_id):
+        return jsonify({"error": "ユーザーIDは英数字と_で3〜20文字で入力してください（先頭は英数字）"}), 400
+
+    if len(username) > MAX_USERNAME_LENGTH:
+        return jsonify({"error": f"ユーザーネームは{MAX_USERNAME_LENGTH}文字以内で入力してください"}), 400
 
     if len(password) < MIN_PASSWORD_LENGTH:
         return jsonify({"error": f"パスワードは{MIN_PASSWORD_LENGTH}文字以上で入力してください"}), 400

@@ -1,7 +1,6 @@
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from postgrest.exceptions import APIError
 
 from app import create_app
 
@@ -198,25 +197,6 @@ def test_update_profile_saves_trimmed_values(client):
     assert values["username"] == "新しい名前"
     assert values["developer_profile"] == "新しい紹介"
     assert "updated_at" in values
-
-
-def test_update_profile_returns_409_for_duplicate_username(client):
-    query = _query([])
-    query.execute.side_effect = APIError(
-        {"message": "duplicate key", "code": "23505", "hint": None, "details": None}
-    )
-    db = MagicMock()
-    db.table.return_value = query
-
-    with patch(
-        "users.routes.get_current_user", return_value={"user_id": USER_ID}
-    ), patch("users.routes.supabase", db):
-        response = client.patch(
-            f"/api/users/{USER_ID}", json={"username": "使用済み", "developer_profile": ""}
-        )
-
-    assert response.status_code == 409
-    assert response.get_json()["error"] == "この表示名は既に使用されています"
 
 
 BOT_ROWS = [

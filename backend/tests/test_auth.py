@@ -94,6 +94,63 @@ def test_signup_rejects_short_password(client):
     assert client.fake_auth_client.auth.sign_up.call_count == 0
 
 
+USER_ID_ERROR = "ユーザーIDは英数字と_で3〜20文字で入力してください（先頭は英数字）"
+
+
+@pytest.mark.parametrize("field, value, message", [
+    ("user_id", "a" * 21, USER_ID_ERROR),
+    ("user_id", "ab", USER_ID_ERROR),
+    ("user_id", "太郎", USER_ID_ERROR),
+    ("user_id", "太郎さん", USER_ID_ERROR),
+    ("user_id", "a-b", USER_ID_ERROR),
+    ("user_id", "a@b", USER_ID_ERROR),
+    ("user_id", "_taro", USER_ID_ERROR),
+    ("username", "あ" * 21, "ユーザーネームは20文字以内で入力してください"),
+])
+def test_signup_rejects_invalid_user_id_or_username(client, field, value, message):
+    fake_supabase = client.fake_supabase
+    _no_existing_user(fake_supabase)
+    body = {"user_id": "taro123", "username": "太郎", "password": "password123"}
+    body[field] = value
+
+    res = client.post("/api/auth/signup", json=body)
+
+    assert res.status_code == 400
+    assert res.get_json()["error"] == message
+    assert client.fake_auth_client.auth.sign_up.call_count == 0
+    assert fake_supabase.table.return_value.insert.call_count == 0
+
+
+def test_signup_accepts_20_character_user_id_and_username(client):
+    fake_supabase = client.fake_supabase
+    _no_existing_user(fake_supabase)
+    client.fake_auth_client.auth.sign_up.return_value = SimpleNamespace(
+        user=SimpleNamespace(id="uid-20"),
+        session=None,
+    )
+
+    res = client.post("/api/auth/signup", json={
+        "user_id": "a" * 20,
+        "username": "あ" * 20,
+        "password": "password123",
+    })
+
+    assert res.status_code == 201, res.get_json()
+
+
+def test_signup_rejects_non_string_user_id(client):
+    _no_existing_user(client.fake_supabase)
+
+    res = client.post("/api/auth/signup", json={
+        "user_id": 12345,
+        "username": "太郎",
+        "password": "password123",
+    })
+
+    assert res.status_code == 400
+    assert client.fake_auth_client.auth.sign_up.call_count == 0
+
+
 def test_signup_db_error_still_returns_cors_header(client):
     """usersテーブル未整備などでDB例外が起きても、CORSヘッダー付きのJSONエラーになること"""
     fake_supabase = client.fake_supabase

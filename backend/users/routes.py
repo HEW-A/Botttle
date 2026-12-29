@@ -1,16 +1,14 @@
-import re
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
-from postgrest.exceptions import APIError
 
 from common.auth_helper import get_current_user
 from common.supabase_client import supabase
+from common.validation import valid_user_id
 
 
 users_bp = Blueprint("users", __name__)
 
-USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_]{2,19}$")
 MAX_USERNAME_LENGTH = 20
 MAX_PROFILE_LENGTH = 160
 PROFILE_COLUMNS = (
@@ -21,10 +19,6 @@ CREATED_BOT_COLUMNS = (
     "chatbot_id, bot_name, price, thumbnail_url, category_id, is_listed, "
     "update_at, category(category_name)"
 )
-
-
-def _valid_user_id(user_id):
-    return isinstance(user_id, str) and USER_ID_PATTERN.fullmatch(user_id) is not None
 
 
 def _find_user(user_id):
@@ -218,7 +212,7 @@ def health():
 
 @users_bp.get("/<user_id>")
 def get_profile(user_id):
-    if not _valid_user_id(user_id):
+    if not valid_user_id(user_id):
         return jsonify({"error": "ユーザーが見つかりません"}), 404
 
     user = _find_user(user_id)
@@ -234,7 +228,7 @@ def get_created_bots(user_id):
     ユーザーが作成したボットの一覧(更新日時が新しい順)。
     本人には出品中と下書き(is_listed=false)の両方を、他人には出品中だけを返す。
     """
-    if not _valid_user_id(user_id):
+    if not valid_user_id(user_id):
         return jsonify({"error": "ユーザーが見つかりません"}), 404
 
     user = _find_user(user_id)
@@ -258,7 +252,7 @@ def get_created_bots(user_id):
 
 @users_bp.patch("/<user_id>")
 def update_profile(user_id):
-    if not _valid_user_id(user_id):
+    if not valid_user_id(user_id):
         return jsonify({"error": "ユーザーが見つかりません"}), 404
 
     current_user = get_current_user()
@@ -271,18 +265,13 @@ def update_profile(user_id):
     if error:
         return jsonify({"error": error}), 400
 
-    try:
-        response = (
-            supabase.table("users")
-            .update(values)
-            .eq("user_id", user_id)
-            .eq("is_withdrawn", False)
-            .execute()
-        )
-    except APIError as exception:
-        if getattr(exception, "code", None) == "23505":
-            return jsonify({"error": "この表示名は既に使用されています"}), 409
-        raise
+    response = (
+        supabase.table("users")
+        .update(values)
+        .eq("user_id", user_id)
+        .eq("is_withdrawn", False)
+        .execute()
+    )
 
     if not response.data:
         return jsonify({"error": "ユーザーが見つかりません"}), 404

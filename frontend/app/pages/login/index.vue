@@ -63,12 +63,12 @@
         <label for="signup-user-id" class="mb-1 block text-xs font-bold text-slate-700">
           ユーザーID <span class="text-primary">*</span>
         </label>
-        <UInput id="signup-user-id" v-model="signupUserId" autocomplete="username" class="mb-3 w-full" type="text" required placeholder="user_id" />
+        <UInput id="signup-user-id" v-model="signupUserId" autocomplete="username" class="mb-3 w-full" type="text" required maxlength="20" placeholder="user_id" />
 
         <label for="signup-username" class="mb-1 block text-xs font-bold text-slate-700">
           ユーザーネーム <span class="text-primary">*</span>
         </label>
-        <UInput id="signup-username" v-model="signupUsername" autocomplete="nickname" class="mb-3 w-full" type="text" required placeholder="表示名" />
+        <UInput id="signup-username" v-model="signupUsername" autocomplete="nickname" class="mb-3 w-full" type="text" required maxlength="20" placeholder="表示名" />
 
         <label for="signup-password" class="mb-1 block text-xs font-bold text-slate-700">
           パスワード <span class="text-primary">*</span>
