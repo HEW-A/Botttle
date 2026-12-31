@@ -133,20 +133,32 @@
             </UButton>
           </div>
           <div class="mb-4 text-3xl font-bold text-slate-900">{{ formatPrice(product.price) }}</div>
-          <div class="flex flex-col gap-2.5">
-            <UButton block size="lg" :disabled="!canPurchase || adding" @click="buyNow">今すぐ購入する</UButton>
-            <UButton v-if="inCart && isLoggedIn" block size="lg" variant="outline" to="/cart">カートに追加済み（カートを見る）</UButton>
-            <!-- UButton の loading は読み込み中のアイコンを外部(Iconify)から取得するため使わず、文言で送信中を示す -->
-            <UButton v-else block size="lg" variant="outline" :disabled="!canPurchase || adding" @click="addToCart">
-              {{ adding ? 'カートに追加中...' : 'カートに入れる' }}
-            </UButton>
-          </div>
-          <p v-if="!isLoggedIn" class="mt-2.5 text-center text-xs text-slate-500">
-            購入するには<NuxtLink to="/login" class="font-bold text-primary hover:underline">ログイン</NuxtLink>が必要です
-          </p>
-          <p v-else-if="product.price === null" class="mt-2.5 text-center text-xs text-slate-500">
-            価格が設定されていないため、購入できません
-          </p>
+          <!-- 購入済み・自分のボットは買えないので、購入ボタンの代わりにチャット画面・テストページへの入口を出す -->
+          <template v-if="botAccess === 'purchased'">
+            <UButton block size="lg" :to="`/chat/${product.chatbot_id}`">チャットする</UButton>
+            <p class="mt-2.5 text-center text-xs text-slate-500">購入済みのチャットボットです</p>
+          </template>
+          <template v-else-if="botAccess === 'creator'">
+            <UButton block size="lg" :to="`/chatbot/${product.chatbot_id}/test`">テストする</UButton>
+            <p class="mt-2.5 text-center text-xs text-slate-500">あなたが出品したチャットボットです</p>
+          </template>
+          <!-- 購入済みかどうかを確かめている間(checking)は、購入ボタンを押せないようにしておく(canPurchase) -->
+          <template v-else>
+            <div class="flex flex-col gap-2.5">
+              <UButton block size="lg" :disabled="!canPurchase || adding" @click="buyNow">今すぐ購入する</UButton>
+              <UButton v-if="inCart && isLoggedIn" block size="lg" variant="outline" to="/cart">カートに追加済み（カートを見る）</UButton>
+              <!-- UButton の loading は読み込み中のアイコンを外部(Iconify)から取得するため使わず、文言で送信中を示す -->
+              <UButton v-else block size="lg" variant="outline" :disabled="!canPurchase || adding" @click="addToCart">
+                {{ adding ? 'カートに追加中...' : 'カートに入れる' }}
+              </UButton>
+            </div>
+            <p v-if="!isLoggedIn" class="mt-2.5 text-center text-xs text-slate-500">
+              購入するには<NuxtLink to="/login" class="font-bold text-primary hover:underline">ログイン</NuxtLink>が必要です
+            </p>
+            <p v-else-if="product.price === null" class="mt-2.5 text-center text-xs text-slate-500">
+              価格が設定されていないため、購入できません
+            </p>
+          </template>
         </UCard>
       </div>
     </div>
@@ -233,14 +245,21 @@ function rechargePoints() {
 
 // 購入は単品でも必ずカートを経由する
 // 未ログイン時・価格未設定の商品は購入・カート追加ボタンを無効化する(カート画面自体もauthミドルウェアで保護)
-// 自分の商品・購入済みかどうかは商品APIが返さないため、画面では判定せず、カートAPIのエラー(400)で知らせる
+// 自分の商品・購入済みかどうかは商品APIが返さないため、チャット画面と同じ判定(useBotAccess)で確かめ、
+// 購入ボタンの代わりに「テストする」「チャットする」を出す
 const { isLoggedIn } = storeToRefs(useAuthStore())
 const cartStore = useCartStore()
 const { showSuccess, showError } = useAppToast()
 // URLのIDは大文字やハイフン無しでも通るため、カートにはAPIが返した正規化済みのIDで入れ、判定もそれで行う
 const inCart = computed(() => Boolean(product.value) && cartStore.has(product.value.chatbot_id))
 const adding = computed(() => Boolean(product.value) && cartStore.isPending(product.value.chatbot_id))
-const canPurchase = computed(() => isLoggedIn.value && product.value?.price != null)
+const { status: botAccess, check: checkBotAccess } = useBotAccess(() => product.value?.chatbot_id)
+const canPurchase = computed(() => isLoggedIn.value && product.value?.price != null && botAccess.value === 'none')
+
+// 判定は Cookie のログイン情報で行うため、ブラウザ側で取得する。
+// 別の商品へ移ったとき・ログイン状態が変わったときも確かめ直す
+onMounted(() => checkBotAccess())
+watch([() => product.value?.chatbot_id, isLoggedIn], () => checkBotAccess())
 
 // カートに追加し、結果を 'added'(追加できた)・'exists'(すでに入っていた)・'failed'(それ以外のエラー)で返す
 // エラーのトーストはここで出す(401 のときは、store がログイン画面へ移す)
