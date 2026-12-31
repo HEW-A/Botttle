@@ -146,7 +146,14 @@
           <template v-else>
             <div class="flex flex-col gap-2.5">
               <UButton block size="lg" :disabled="!canPurchase || adding" @click="buyNow">今すぐ購入する</UButton>
-              <UButton v-if="inCart && isLoggedIn" block size="lg" variant="outline" to="/cart">カートに追加済み（カートを見る）</UButton>
+              <!-- 狭い列で文の途中で折り返さないよう、「（カートを見る）」の前で改行する。
+                   UButton の中は flex のため <br> は効かず、縦に並べた span で改行する -->
+              <UButton v-if="inCart && isLoggedIn" block size="lg" variant="outline" to="/cart">
+                <span class="flex flex-col items-center leading-tight">
+                  <span>カートに追加済み</span>
+                  <span>（カートを見る）</span>
+                </span>
+              </UButton>
               <!-- UButton の loading は読み込み中のアイコンを外部(Iconify)から取得するため使わず、文言で送信中を示す -->
               <UButton v-else block size="lg" variant="outline" :disabled="!canPurchase || adding" @click="addToCart">
                 {{ adding ? 'カートに追加中...' : 'カートに入れる' }}
